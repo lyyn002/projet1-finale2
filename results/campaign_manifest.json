@@ -1,0 +1,13 @@
+{
+  "phase_runtime_seconds": {
+    "quick": 0.20954220899147913,
+    "tuning": 171.66353387502022,
+    "references": 19.913389124994865,
+    "test": 1061.7819472499832,
+    "ablation": 59.664151541976025,
+    "credit ablation": 22.373779666988412,
+    "sensitivity": 14.875348625006154
+  },
+  "total_recorded_phase_seconds": 1350.4816922929604,
+  "last_phase": "sensitivity"
+}
