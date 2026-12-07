@@ -23,7 +23,7 @@ class CampaignTests(unittest.TestCase):
              "ties": "1", "losses": "35", "mean_rank": "3.9583"},
         ])
         self.assertIn("Rang moyen (2 méthodes)", table)
-        self.assertIn("Jeu", table)
+        self.assertIn("Réplicateur", table)
         self.assertIn("GA fixe", table)
         self.assertIn("52", table)
         self.assertIn("3.62", table)
