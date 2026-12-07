@@ -6,8 +6,10 @@
     "test": 1061.7819472499832,
     "ablation": 59.664151541976025,
     "credit ablation": 22.373779666988412,
-    "sensitivity": 14.875348625006154
+    "sensitivity": 14.875348625006154,
+    "regret_matching": 141.05393041699972,
+    "population10": 5.481695209000463
   },
-  "total_recorded_phase_seconds": 1350.4816922929604,
-  "last_phase": "sensitivity"
+  "total_recorded_phase_seconds": 1497.0173179189605,
+  "last_phase": "population10"
 }

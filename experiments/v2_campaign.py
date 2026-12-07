@@ -215,14 +215,24 @@ def append_gzip_history(path: Path, rows, k: int) -> None:
 
 def run_jobs(jobs: List[Dict[str, object]], out_path: Path,
              history_path: Optional[Path], workers: int = 0,
-             description: str = "runs") -> List[Dict[str, object]]:
+             description: str = "runs", resume: bool = False) -> List[Dict[str, object]]:
     if not jobs:
         return []
     started = time.perf_counter()
-    write_header(out_path, RUN_FIELDS)
-    if history_path is not None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if not resume or not out_path.exists():
+        write_header(out_path, RUN_FIELDS)
+    if history_path is not None and not resume:
         if history_path.exists():
             history_path.unlink()
+    if resume and out_path.exists():
+        completed = set()
+        for row in read_rows(out_path):
+            completed.add(_resume_key(row, result=True))
+        jobs = [job for job in jobs if _resume_key(job) not in completed]
+    if not jobs:
+        print("%s déjà terminé; aucun run à reprendre." % description, flush=True)
+        return []
     worker_count = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
     completed = []
     worker_jobs = [dict(job, capture_history=history_path is not None) for job in jobs]
@@ -251,6 +261,37 @@ def run_jobs(jobs: List[Dict[str, object]], out_path: Path,
     with manifest_path.open("w", encoding="utf-8") as stream:
         json.dump(manifest, stream, indent=2, ensure_ascii=False)
     return completed
+
+
+def _resume_key(item: Dict[str, object], result: bool = False):
+    """Stable configuration key so interrupted campaigns resume without repeats."""
+    aliases = {
+        "population": "population_size" if result else "population",
+        "nn_seeding": "nn_seeding",
+    }
+    keys = ("instance", "method", "seed", "budget_label", "budget",
+            "population", "update_every", "eta", "rho", "mu", "K",
+            "operator_pool", "credit", "nn_seeding", "nn_fraction",
+            "reward_scaling")
+    values = []
+    defaults = {"budget_label": "", "update_every": 10, "eta": 0.35,
+                "rho": 0.25, "mu": 0.10, "K": 5,
+                "operator_pool": "full", "credit": "best_parent",
+                "nn_seeding": False, "nn_fraction": 0.10,
+                "reward_scaling": "generation_max"}
+    for key in keys:
+        source = aliases.get(key, key)
+        value = item.get(source, defaults.get(key))
+        if key in ("seed", "budget", "population", "update_every", "K"):
+            value = int(value)
+        elif key in ("eta", "rho", "mu", "nn_fraction"):
+            value = float(value)
+        elif key == "nn_seeding":
+            value = bool(int(value)) if isinstance(value, (str, int)) else bool(value)
+        else:
+            value = str(value)
+        values.append(value)
+    return tuple(values)
 
 
 def _base_job(instance: str, method: str, seed: int, budget: int,
@@ -591,9 +632,64 @@ def run_test_campaign(chosen=None, reference_targets=None, workers: int = 0):
             chosen = json.load(stream)
     if reference_targets is None:
         reference_targets = read_reference_targets()
-    return run_jobs(test_jobs(chosen, reference_targets),
-                    RESULTS / "test_runs.csv", RESULTS / "test_history.csv.gz",
-                    workers, "test")
+    out_path = RESULTS / "test_runs.csv"
+    history_path = (None if out_path.exists()
+                    else RESULTS / "test_history.csv.gz")
+    return run_jobs(test_jobs(chosen, reference_targets), out_path,
+                    history_path, workers, "test", resume=True)
+
+
+def regret_test_jobs(chosen=None, reference_targets=None):
+    """Only the new method, on the existing held-out test design."""
+    if chosen is None:
+        with (RESULTS / "chosen_params.json").open(encoding="utf-8") as stream:
+            chosen = json.load(stream)
+    if reference_targets is None:
+        reference_targets = read_reference_targets()
+    return [dict(job, method="regret_matching")
+            for job in test_jobs(chosen, reference_targets)
+            if job["method"] == "game"]
+
+
+def run_regret_campaign(chosen=None, reference_targets=None, workers: int = 0):
+    return run_jobs(regret_test_jobs(chosen, reference_targets),
+                    RESULTS / "regret_matching_runs.csv",
+                    RESULTS / "regret_matching_history.csv.gz",
+                    workers, "regret_matching", resume=True)
+
+
+def population10_jobs(chosen=None, reference_targets=None):
+    """Matched four-instance follow-up inspired by the partner's campaign."""
+    if chosen is None:
+        with (RESULTS / "chosen_params.json").open(encoding="utf-8") as stream:
+            chosen = json.load(stream)
+    if reference_targets is None:
+        reference_targets = read_reference_targets()
+    jobs = []
+    for name in ("rastrigin10", "rosenbrock10", "tsp20", "berlin52"):
+        problem = build_problem(name)
+        family = instance_family(name)
+        config = _chosen_config(chosen, family, "game")
+        config["population"] = 10
+        config["update_every"] = 10
+        target = test_target(name, problem, reference_targets)
+        reference_value = (problem.optimum if problem.optimum is not None else
+                           reference_targets.get(name))
+        for method in ("fixed", "roulette", "game", "regret_matching"):
+            for seed in TEST_SEEDS:
+                job = _base_job(name, method, seed, 2400, config, "2400")
+                job["target"] = target
+                job["reference_target"] = reference_value
+                jobs.append(job)
+    return jobs
+
+
+def run_population10_campaign(chosen=None, reference_targets=None,
+                              workers: int = 0):
+    return run_jobs(population10_jobs(chosen, reference_targets),
+                    RESULTS / "population10_runs.csv",
+                    RESULTS / "population10_history.csv.gz",
+                    workers, "population10", resume=True)
 
 
 def ablation_jobs(reference_targets=None):
@@ -745,7 +841,8 @@ def quick(workers: int = 1):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phase", choices=("all", "quick", "tune", "reference",
-                                              "test", "ablation", "sensitivity",
+                                              "test", "regret", "population10",
+                                              "ablation", "sensitivity",
                                               "credit-ablation", "analyze"), default="all")
     parser.add_argument("--workers", type=int, default=0)
     args = parser.parse_args()
@@ -766,6 +863,15 @@ def main():
         if references is None:
             references = read_reference_targets()
         run_test_campaign(chosen, references, args.workers)
+        run_regret_campaign(chosen, references, args.workers)
+    if args.phase == "regret":
+        run_regret_campaign(workers=args.workers)
+    if args.phase in ("all", "population10"):
+        if chosen is None:
+            with (RESULTS / "chosen_params.json").open(encoding="utf-8") as stream:
+                chosen = json.load(stream)
+        references = references or read_reference_targets()
+        run_population10_campaign(chosen, references, args.workers)
     if args.phase in ("all", "ablation"):
         references = references or read_reference_targets()
         run_ablation(references, args.workers)

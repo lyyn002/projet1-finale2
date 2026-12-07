@@ -9,7 +9,8 @@ import numpy as np
 
 from .game_component import normalize_gain
 from .operator_selectors import (FixedSelector, GameSelector,
-                                 OperatorSelector, RouletteSelector,
+                                 OperatorSelector, RegretMatchingSelector,
+                                 RouletteSelector,
                                  SingleOperatorSelector)
 from .utils import seeded_rng
 
@@ -64,6 +65,9 @@ class GeneticAlgorithm:
             elif algorithm == "roulette":
                 selector = RouletteSelector(2 if self.v1_mode else 5,
                                             probability_floor)
+            elif algorithm == "regret_matching":
+                selector = RegretMatchingSelector(2 if self.v1_mode else 5,
+                                                  probability_floor)
             elif algorithm == "fixed":
                 selector = FixedSelector(2 if self.v1_mode else 5,
                                          probability_floor)

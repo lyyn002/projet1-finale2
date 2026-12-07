@@ -5,8 +5,8 @@
 Ce travail étudie si une règle inspirée de la théorie des jeux évolutionnaire
 peut améliorer le choix des mutations dans un algorithme génétique (AG). Une
 interface de sélection commune permet de comparer une distribution fixe, une
-roulette adaptative, la mise à jour du réplicateur et des opérateurs statiques
-pris séparément. La version 2 corrige l'attribution du crédit, augmente le
+roulette adaptative, la mise à jour du réplicateur, Regret Matching et des
+opérateurs statiques pris séparément. La version 2 corrige l'attribution du crédit, augmente le
 nombre d'opérateurs et sépare la validation du test. Les résultats négatifs,
 les coûts de calcul et les limites du modèle sont rapportés avec les résultats
 favorables.
@@ -187,7 +187,28 @@ Le plancher garantit $x'_i\geq\mu/K$. Les méthodes adaptatives reçoivent
 le même crédit brut et se mettent à jour après le même nombre d'enfants; seule
 la règle de mise à jour diffère.
 
-### B.2 Équilibre et interprétation
+### B.2 Regret Matching avec récompenses partielles
+
+Regret Matching conserve le regret cumulé positif de chaque opérateur. Les
+procédures adaptatives fondées sur le regret sont notamment discutées par
+Hart et Mas-Colell (2000). Comme un run n'observe que la récompense de
+l'opérateur tiré, on utilise un estimateur pondéré par la probabilité de
+sélection courante $x_i$ :
+
+\[
+\widehat r_i=\frac{u_i R_i}{x_i},\qquad
+\widehat{\bar r}=\sum_j x_j\widehat r_j,\qquad
+Q_i\leftarrow Q_i+\widehat r_i-\widehat{\bar r},
+\]
+
+où $u_i$ est la fraction du lot attribuée à l'opérateur $i$ et $R_i$ sa
+récompense moyenne observée. La probabilité suivante est proportionnelle à
+$\max(Q_i,0)$; si aucun regret positif n'existe, elle est uniforme. Le même
+plancher $\mu/K$ que les autres sélecteurs est ensuite appliqué. C'est une
+variante bandit de Regret Matching à feedback partiel; l'inverse de probabilité
+peut accroître la variance, que le plancher borne indirectement.
+
+### B.3 Équilibre et interprétation
 
 À un point fixe intérieur du réplicateur sans plancher, les utilités actives
 sont égales. Pour rho positif et un support complet, la solution est
@@ -217,7 +238,7 @@ réaliste entre opérateurs a été établi.
 
 Le noyau `GeneticAlgorithm` demande au sélecteur une probabilité, choisit un
 opérateur puis lui transmet le résultat du lot pour mise à jour. Les formules
-de roulette et de jeu sont isolées dans `src/operator_selectors.py` et
+de roulette, de réplicateur et de Regret Matching sont isolées dans `src/operator_selectors.py` et
 `src/game_component.py`; `src/hybrid.py` et `src/baselines.py` construisent
 les sélecteurs réellement utilisés par les campagnes. `SingleOperatorSelector(k)`
 fournit les cinq références statiques.
@@ -283,13 +304,13 @@ Pour chaque configuration et instance, les tableaux rapportent la moyenne,
 l'écart-type, la médiane, l'IQR, le taux de succès, l'ERT
 (évaluations totales divisées par le nombre de succès), la moyenne des
 évaluations avant succès parmi les runs réussis et le temps mural. Les
-comparaisons jeu-baseline sont appariées par graine. Les valeurs finales
-utilisent Wilcoxon bilatéral et correction de Holm sur la famille complète
-des instances, budgets et références. L'effet est donné par A12 orienté de
-sorte qu'une valeur supérieure à 0.5 favorise le jeu, et par l'intervalle
-bootstrap à 95 % de la différence médiane appariée. Les taux de succès sont
-comparés par un test exact apparié. Une vue agrégée donne aussi les
-victoires, égalités, défaites et le rang moyen.
+comparaisons appariées confrontent le réplicateur et Regret Matching aux
+références sur les mêmes graines. Elles utilisent Wilcoxon bilatéral et une
+correction de Holm sur l'ensemble des instances, budgets et contrastes.
+L'effet est donné par A12 orienté vers la première méthode du contraste, et
+par l'intervalle bootstrap à 95 % de la différence médiane appariée. Les taux
+de succès sont comparés par un test exact apparié. Une vue agrégée donne aussi
+les victoires, égalités, défaites et le rang moyen.
 
 ## E. Résultats
 
@@ -343,59 +364,92 @@ Le meilleur opérateur statique est désigné exclusivement sur les instances de
 validation. La comparaison principale présente les médianes et IQR à côté des
 moyennes et écarts-types. Pour les TSP, les succès à 5 %, 10 % et 20 % de
 l'optimum sont distincts du simple fait de battre une tournée gloutonne.
+Dans la colonne « Succès », le taux à 10 % est indiqué en premier, puis les
+taux à 5 % et à 20 %.
 
 <!-- AUTO_RESULTS_2400_START -->
 | Instance | Méthode | Médiane | IQR | Moyenne ± écart-type | Succès | ERT | Évals. parmi succès | Temps moyen (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Rastrigin-10D | Fixe | 1.175 | 1.005 | 1.419 ± 0.846 | 30/30 au seuil | 2400 | 711.2 | 0.059 |
 | Rastrigin-10D | Roulette | 2.034 | 2.063 | 2.236 ± 1.402 | 30/30 au seuil | 2400 | 764.5 | 0.071 |
-| Rastrigin-10D | Jeu | 2.342 | 0.985 | 2.577 ± 1.312 | 30/30 au seuil | 2400 | 796.9 | 0.087 |
+| Rastrigin-10D | Réplicateur | 2.342 | 0.985 | 2.577 ± 1.312 | 30/30 au seuil | 2400 | 796.9 | 0.087 |
+| Rastrigin-10D | Regret Matching | 2.034 | 1.999 | 2.151 ± 1.242 | 30/30 au seuil | 2400 | 753.6 | 0.07 |
 | Rastrigin-10D | Meilleur opérateur statique (validation) | 4.423 | 3.659 | 5.675 ± 3.549 | 26/30 au seuil | 2769.2 | 1209.1 | 0.059 |
 | Rastrigin-30D | Fixe | 47.647 | 13.494 | 48.664 ± 9.34 | 0/30 au seuil | — | — | 0.064 |
 | Rastrigin-30D | Roulette | 49.103 | 15.289 | 49.967 ± 9.574 | 0/30 au seuil | — | — | 0.076 |
-| Rastrigin-30D | Jeu | 56.298 | 15.356 | 56.391 ± 12.286 | 0/30 au seuil | — | — | 0.084 |
+| Rastrigin-30D | Réplicateur | 56.298 | 15.356 | 56.391 ± 12.286 | 0/30 au seuil | — | — | 0.084 |
+| Rastrigin-30D | Regret Matching | 54.556 | 15.171 | 54.243 ± 13.465 | 0/30 au seuil | — | — | 0.07 |
 | Rastrigin-30D | Meilleur opérateur statique (validation) | 64.56 | 22.873 | 64.151 ± 16.069 | 0/30 au seuil | — | — | 0.058 |
 | Rosenbrock-10D | Fixe | 7.614 | 2.697 | 6.357 ± 2.367 | 30/30 au seuil | 2400 | 309.2 | 0.065 |
 | Rosenbrock-10D | Roulette | 7.613 | 3.141 | 6.252 ± 2.196 | 30/30 au seuil | 2400 | 315 | 0.077 |
-| Rosenbrock-10D | Jeu | 6.975 | 2.008 | 8.195 ± 10.965 | 29/30 au seuil | 2482.8 | 301 | 0.092 |
+| Rosenbrock-10D | Réplicateur | 6.975 | 2.008 | 8.195 ± 10.965 | 29/30 au seuil | 2482.8 | 301 | 0.092 |
+| Rosenbrock-10D | Regret Matching | 7.423 | 2.229 | 6.425 ± 2.378 | 30/30 au seuil | 2400 | 338 | 0.071 |
 | Rosenbrock-10D | Meilleur opérateur statique (validation) | 7.48 | 1.208 | 6.395 ± 2.332 | 30/30 au seuil | 2400 | 349.6 | 0.065 |
 | Rosenbrock-30D | Fixe | 63.7 | 48.175 | 71.673 ± 40.979 | 12/30 au seuil | 6000 | 1875.1 | 0.068 |
 | Rosenbrock-30D | Roulette | 45.161 | 44.947 | 56.783 ± 29.783 | 16/30 au seuil | 4500 | 1910.4 | 0.081 |
-| Rosenbrock-30D | Jeu | 36.233 | 40.924 | 51.569 ± 31.077 | 18/30 au seuil | 4000 | 1634 | 0.097 |
+| Rosenbrock-30D | Réplicateur | 36.233 | 40.924 | 51.569 ± 31.077 | 18/30 au seuil | 4000 | 1634 | 0.097 |
+| Rosenbrock-30D | Regret Matching | 54.511 | 47.462 | 55.793 ± 26.25 | 14/30 au seuil | 5142.9 | 1684.9 | 0.075 |
 | Rosenbrock-30D | Meilleur opérateur statique (validation) | 29.686 | 50.277 | 50.568 ± 32.649 | 19/30 au seuil | 3789.5 | 1623.6 | 0.071 |
 | Ackley-10D | Fixe | 0.167 | 0.08 | 0.183 ± 0.065 | 30/30 au seuil | 2400 | 1067.3 | 0.074 |
 | Ackley-10D | Roulette | 0.125 | 0.046 | 0.128 ± 0.032 | 30/30 au seuil | 2400 | 886.8 | 0.082 |
-| Ackley-10D | Jeu | 0.124 | 0.062 | 0.128 ± 0.044 | 30/30 au seuil | 2400 | 932.9 | 0.098 |
+| Ackley-10D | Réplicateur | 0.124 | 0.062 | 0.128 ± 0.044 | 30/30 au seuil | 2400 | 932.9 | 0.098 |
+| Ackley-10D | Regret Matching | 0.08 | 0.031 | 0.088 ± 0.054 | 30/30 au seuil | 2400 | 869 | 0.076 |
 | Ackley-10D | Meilleur opérateur statique (validation) | 0.075 | 0.042 | 0.076 ± 0.03 | 30/30 au seuil | 2400 | 903.5 | 0.069 |
 | Griewank-10D | Fixe | 0.301 | 0.138 | 0.297 ± 0.091 | 0/30 au seuil | — | — | 0.069 |
 | Griewank-10D | Roulette | 0.268 | 0.08 | 0.279 ± 0.09 | 0/30 au seuil | — | — | 0.08 |
-| Griewank-10D | Jeu | 0.205 | 0.072 | 0.233 ± 0.083 | 0/30 au seuil | — | — | 0.094 |
+| Griewank-10D | Réplicateur | 0.205 | 0.072 | 0.233 ± 0.083 | 0/30 au seuil | — | — | 0.094 |
+| Griewank-10D | Regret Matching | 0.198 | 0.087 | 0.201 ± 0.091 | 1/30 au seuil | 72000 | 2166 | 0.078 |
 | Griewank-10D | Meilleur opérateur statique (validation) | 0.161 | 0.059 | 0.172 ± 0.053 | 2/30 au seuil | 36000 | 2062.5 | 0.067 |
 | TSP-20 | Fixe | 442.314 | 60.988 | 451.379 ± 42.868 | 9/30 (10%); 4/30 / 19/30 | 8000 | 1732.8 | 0.085 |
 | TSP-20 | Roulette | 453.31 | 55.413 | 453.521 ± 37.211 | 7/30 (10%); 4/30 / 16/30 | 10285.7 | 1857.4 | 0.102 |
-| TSP-20 | Jeu | 450.775 | 62.607 | 457.069 ± 36.301 | 6/30 (10%); 1/30 / 17/30 | 12000 | 1919 | 0.123 |
+| TSP-20 | Réplicateur | 450.775 | 62.607 | 457.069 ± 36.301 | 6/30 (10%); 1/30 / 17/30 | 12000 | 1919 | 0.123 |
+| TSP-20 | Regret Matching | 435.14 | 47.854 | 442.824 ± 32.066 | 12/30 (10%); 4/30 / 20/30 | 6000 | 1634.5 | 0.103 |
 | TSP-20 | Meilleur opérateur statique (validation) | 461.524 | 71.892 | 463.355 ± 42.118 | 9/30 (10%); 1/30 / 15/30 | 8000 | 1776.2 | 0.088 |
 | TSP-50 | Fixe | 1122.028 | 78.245 | 1119.602 ± 52.864 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.104 |
 | TSP-50 | Roulette | 1107.845 | 89.077 | 1110.93 ± 65.819 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.123 |
-| TSP-50 | Jeu | 1122.98 | 98.306 | 1123.437 ± 78.133 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.153 |
+| TSP-50 | Réplicateur | 1122.98 | 98.306 | 1123.437 ± 78.133 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.153 |
+| TSP-50 | Regret Matching | 1098.864 | 96.937 | 1100.13 ± 81.125 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.109 |
 | TSP-50 | Meilleur opérateur statique (validation) | 1086.067 | 111.504 | 1087.799 ± 63.653 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.107 |
 | eil51 | Fixe | 746 | 46.75 | 743.333 ± 34.933 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.099 |
 | eil51 | Roulette | 752 | 48.75 | 752.867 ± 36.808 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.125 |
-| eil51 | Jeu | 746 | 53 | 750.767 ± 41.846 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.149 |
+| eil51 | Réplicateur | 746 | 53 | 750.767 ± 41.846 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.149 |
+| eil51 | Regret Matching | 751 | 27.75 | 744.233 ± 30.208 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.113 |
 | eil51 | Meilleur opérateur statique (validation) | 722 | 66.75 | 729.433 ± 45.191 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.114 |
 | Berlin52 | Fixe | 12978.5 | 498.25 | 13149 ± 586.771 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.108 |
 | Berlin52 | Roulette | 12836 | 574.75 | 12783.9 ± 522.296 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.13 |
-| Berlin52 | Jeu | 13097 | 777 | 13027.7 ± 608.746 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.15 |
+| Berlin52 | Réplicateur | 13097 | 777 | 13027.7 ± 608.746 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.15 |
+| Berlin52 | Regret Matching | 12618 | 820.75 | 12680.067 ± 519.422 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.113 |
 | Berlin52 | Meilleur opérateur statique (validation) | 12695 | 707.25 | 12671.467 ± 639.979 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.115 |
 | st70 | Fixe | 1627 | 77 | 1614.167 ± 70.081 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.108 |
 | st70 | Roulette | 1633 | 83 | 1631.267 ± 73.252 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.122 |
-| st70 | Jeu | 1626 | 71.5 | 1619.467 ± 67.209 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.149 |
+| st70 | Réplicateur | 1626 | 71.5 | 1619.467 ± 67.209 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.149 |
+| st70 | Regret Matching | 1592 | 92.25 | 1604.467 ± 94.934 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.118 |
 | st70 | Meilleur opérateur statique (validation) | 1578.5 | 91 | 1583.6 ± 75.299 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.11 |
 | kroA100 | Fixe | 75146 | 4672 | 75372.467 ± 2886.161 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.106 |
 | kroA100 | Roulette | 73577 | 5139.75 | 74369.933 ± 3839.934 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.146 |
-| kroA100 | Jeu | 73850 | 4874.5 | 74755.667 ± 3457.658 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.173 |
+| kroA100 | Réplicateur | 73850 | 4874.5 | 74755.667 ± 3457.658 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.173 |
+| kroA100 | Regret Matching | 72467 | 5253 | 72533.867 ± 3733.695 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.135 |
 | kroA100 | Meilleur opérateur statique (validation) | 71553.5 | 4066.25 | 71982.933 ± 3784.389 | 0/30 (10%); 0/30 / 0/30 | — | — | 0.132 |
 <!-- AUTO_RESULTS_2400_END -->
+
+Les figures 1 et 2 montrent la convergence à 2 400 évaluations sur une
+instance continue et sur un TSP. Sur Rastrigin-10D, les courbes des méthodes
+adaptatives et du GA fixe sont presque confondues; le meilleur opérateur
+statique choisi sur validation converge plus lentement. La figure 3 résume la
+dispersion des meilleurs résultats sur les 12 instances de test, sur une
+échelle $\log(1+f)$.
+
+![Convergence sur Rastrigin-10D à 2 400 évaluations](../results/convergence_rastrigin10_2400.png)
+
+*Figure 1. Convergence sur Rastrigin-10D au budget comparable.*
+
+![Convergence sur TSP-20 à 2 400 évaluations](../results/convergence_tsp20_2400.png)
+
+*Figure 2. Convergence sur TSP-20 au budget comparable.*
+
+![Distribution des meilleurs résultats sur les 12 instances](../results/test_boxplots.png)
+
+*Figure 3. Boîtes à moustaches des meilleurs résultats par instance, à l’échelle $\log(1+f)$.*
 
 ### E.4 Budget supérieur et inférences appariées
 
@@ -404,164 +458,312 @@ l'optimum sont distincts du simple fait de battre une tournée gloutonne.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Rastrigin-10D | Fixe | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 711.2 | 0.644 |
 | Rastrigin-10D | Roulette | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 764.5 | 0.742 |
-| Rastrigin-10D | Jeu | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 796.9 | 0.948 |
+| Rastrigin-10D | Réplicateur | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 796.9 | 0.948 |
+| Rastrigin-10D | Regret Matching | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 753.6 | 0.685 |
 | Rastrigin-10D | Meilleur opérateur statique (validation) | 0 | 0 | 0 ± 0 | 30/30 au seuil | 24000 | 1414.6 | 0.642 |
 | Rastrigin-30D | Fixe | 0.024 | 0.014 | 0.025 ± 0.01 | 30/30 au seuil | 72000 | 13625.7 | 1.977 |
 | Rastrigin-30D | Roulette | 0.024 | 0.011 | 0.025 ± 0.009 | 30/30 au seuil | 72000 | 14680.5 | 2.392 |
-| Rastrigin-30D | Jeu | 0.018 | 0.01 | 0.053 ± 0.183 | 30/30 au seuil | 72000 | 15117.2 | 2.797 |
+| Rastrigin-30D | Réplicateur | 0.018 | 0.01 | 0.053 ± 0.183 | 30/30 au seuil | 72000 | 15117.2 | 2.797 |
+| Rastrigin-30D | Regret Matching | 0.011 | 0.014 | 0.082 ± 0.254 | 30/30 au seuil | 72000 | 15833.1 | 2.137 |
 | Rastrigin-30D | Meilleur opérateur statique (validation) | 0.013 | 0.009 | 0.107 ± 0.374 | 30/30 au seuil | 72000 | 18899.6 | 1.93 |
 | Rosenbrock-10D | Fixe | 6.157 | 1.692 | 5.087 ± 2.007 | 30/30 au seuil | 24000 | 309.2 | 0.693 |
 | Rosenbrock-10D | Roulette | 5.986 | 2.289 | 4.862 ± 1.981 | 30/30 au seuil | 24000 | 315 | 0.807 |
-| Rosenbrock-10D | Jeu | 5.653 | 1.33 | 4.795 ± 1.919 | 30/30 au seuil | 24000 | 436.5 | 0.968 |
+| Rosenbrock-10D | Réplicateur | 5.653 | 1.33 | 4.795 ± 1.919 | 30/30 au seuil | 24000 | 436.5 | 0.968 |
+| Rosenbrock-10D | Regret Matching | 5.436 | 1.237 | 4.703 ± 2.042 | 30/30 au seuil | 24000 | 338 | 0.719 |
 | Rosenbrock-10D | Meilleur opérateur statique (validation) | 5.306 | 1.497 | 4.475 ± 1.753 | 30/30 au seuil | 24000 | 349.6 | 0.669 |
 | Rosenbrock-30D | Fixe | 26.646 | 2.69 | 30.47 ± 17.311 | 27/30 au seuil | 80000 | 4390.3 | 2.026 |
 | Rosenbrock-30D | Roulette | 26.734 | 0.741 | 30.914 ± 16.489 | 27/30 au seuil | 80000 | 2794.3 | 2.399 |
-| Rosenbrock-30D | Jeu | 26.521 | 0.923 | 25.715 ± 2.108 | 30/30 au seuil | 72000 | 4435 | 2.813 |
+| Rosenbrock-30D | Réplicateur | 26.521 | 0.923 | 25.715 ± 2.108 | 30/30 au seuil | 72000 | 4435 | 2.813 |
+| Rosenbrock-30D | Regret Matching | 26.085 | 1.166 | 28.888 ± 13.645 | 28/30 au seuil | 77142.9 | 3914.6 | 2.226 |
 | Rosenbrock-30D | Meilleur opérateur statique (validation) | 26.301 | 0.991 | 29.088 ± 13.726 | 28/30 au seuil | 77142.9 | 4354.8 | 2.023 |
 | Ackley-10D | Fixe | 0.009 | 0.004 | 0.009 ± 0.002 | 30/30 au seuil | 24000 | 1067.3 | 0.709 |
 | Ackley-10D | Roulette | 0.008 | 0.003 | 0.009 ± 0.002 | 30/30 au seuil | 24000 | 886.8 | 0.846 |
-| Ackley-10D | Jeu | 0.009 | 0.002 | 0.009 ± 0.002 | 30/30 au seuil | 24000 | 932.9 | 0.995 |
+| Ackley-10D | Réplicateur | 0.009 | 0.002 | 0.009 ± 0.002 | 30/30 au seuil | 24000 | 932.9 | 0.995 |
+| Ackley-10D | Regret Matching | 0.004 | 0.002 | 0.005 ± 0.001 | 30/30 au seuil | 24000 | 869 | 0.778 |
 | Ackley-10D | Meilleur opérateur statique (validation) | 0.005 | 0.002 | 0.005 ± 0.001 | 30/30 au seuil | 24000 | 903.5 | 0.704 |
 | Griewank-10D | Fixe | 0.042 | 0.03 | 0.041 ± 0.021 | 30/30 au seuil | 24000 | 8460 | 0.697 |
 | Griewank-10D | Roulette | 0.034 | 0.036 | 0.038 ± 0.022 | 30/30 au seuil | 24000 | 7675.2 | 0.804 |
-| Griewank-10D | Jeu | 0.04 | 0.022 | 0.041 ± 0.019 | 30/30 au seuil | 24000 | 6998.7 | 0.948 |
+| Griewank-10D | Réplicateur | 0.04 | 0.022 | 0.041 ± 0.019 | 30/30 au seuil | 24000 | 6998.7 | 0.948 |
+| Griewank-10D | Regret Matching | 0.02 | 0.021 | 0.023 ± 0.014 | 30/30 au seuil | 24000 | 4536.2 | 0.763 |
 | Griewank-10D | Meilleur opérateur statique (validation) | 0.029 | 0.029 | 0.031 ± 0.02 | 30/30 au seuil | 24000 | 4389.4 | 0.669 |
 | TSP-20 | Fixe | 386.375 | 0 | 386.375 ± 0 | 30/30 (10%); 30/30 / 30/30 | 24000 | 3331.9 | 0.866 |
 | TSP-20 | Roulette | 386.375 | 0 | 386.375 ± 0 | 30/30 (10%); 30/30 / 30/30 | 24000 | 3874.4 | 1.029 |
-| TSP-20 | Jeu | 386.375 | 0 | 386.375 ± 0 | 30/30 (10%); 30/30 / 30/30 | 24000 | 3973.2 | 1.37 |
+| TSP-20 | Réplicateur | 386.375 | 0 | 386.375 ± 0 | 30/30 (10%); 30/30 / 30/30 | 24000 | 3973.2 | 1.37 |
+| TSP-20 | Regret Matching | 386.375 | 0 | 386.375 ± 0 | 30/30 (10%); 30/30 / 30/30 | 24000 | 3572.2 | 0.986 |
 | TSP-20 | Meilleur opérateur statique (validation) | 386.375 | 0 | 393.654 ± 18.894 | 26/30 (10%); 26/30 / 30/30 | 27692.3 | 3676.9 | 0.988 |
 | TSP-50 | Fixe | 663.89 | 35.317 | 667.863 ± 27.415 | 3/30 (10%); 0/30 / 25/30 | 6e+05 | 51590.3 | 2.566 |
 | TSP-50 | Roulette | 652.441 | 55.098 | 653.046 ± 32.142 | 10/30 (10%); 1/30 / 26/30 | 1.8e+05 | 43143.3 | 2.91 |
-| TSP-50 | Jeu | 657.421 | 49.505 | 655.018 ± 34.94 | 10/30 (10%); 2/30 / 27/30 | 1.8e+05 | 45413.9 | 3.484 |
+| TSP-50 | Réplicateur | 657.421 | 49.505 | 655.018 ± 34.94 | 10/30 (10%); 2/30 / 27/30 | 1.8e+05 | 45413.9 | 3.484 |
+| TSP-50 | Regret Matching | 649.227 | 31.182 | 653.013 ± 36.309 | 6/30 (10%); 4/30 / 26/30 | 3e+05 | 36132.3 | 2.73 |
 | TSP-50 | Meilleur opérateur statique (validation) | 677.982 | 46.921 | 679.398 ± 32.823 | 3/30 (10%); 0/30 / 19/30 | 6e+05 | 37760.7 | 2.539 |
 | eil51 | Fixe | 486 | 30.75 | 489.567 ± 22.857 | 7/30 (10%); 0/30 / 25/30 | 2.62e+05 | 47975.1 | 2.691 |
 | eil51 | Roulette | 476 | 24.25 | 480.533 ± 15.874 | 7/30 (10%); 0/30 / 29/30 | 2.62e+05 | 50111 | 2.961 |
-| eil51 | Jeu | 487 | 34 | 489.267 ± 22.077 | 5/30 (10%); 1/30 / 23/30 | 3.67e+05 | 43497.2 | 3.7 |
+| eil51 | Réplicateur | 487 | 34 | 489.267 ± 22.077 | 5/30 (10%); 1/30 / 23/30 | 3.67e+05 | 43497.2 | 3.7 |
+| eil51 | Regret Matching | 482 | 20.25 | 483.7 ± 23.225 | 6/30 (10%); 1/30 / 28/30 | 3.06e+05 | 49033.3 | 2.831 |
 | eil51 | Meilleur opérateur statique (validation) | 487 | 21.5 | 489.433 ± 17.82 | 2/30 (10%); 0/30 / 25/30 | 9.18e+05 | 59320 | 2.772 |
 | Berlin52 | Fixe | 8885 | 685 | 8845.833 ± 382.079 | 1/30 (10%); 0/30 / 19/30 | 1.87e+06 | 35712 | 2.668 |
 | Berlin52 | Roulette | 8702.5 | 516.5 | 8700.833 ± 373.8 | 4/30 (10%); 0/30 / 25/30 | 4.68e+05 | 52617 | 3.093 |
-| Berlin52 | Jeu | 8582 | 384.75 | 8619.067 ± 357.319 | 4/30 (10%); 0/30 / 27/30 | 4.68e+05 | 48343 | 3.645 |
+| Berlin52 | Réplicateur | 8582 | 384.75 | 8619.067 ± 357.319 | 4/30 (10%); 0/30 / 27/30 | 4.68e+05 | 48343 | 3.645 |
+| Berlin52 | Regret Matching | 8792.5 | 616 | 8822.1 ± 501.698 | 5/30 (10%); 2/30 / 22/30 | 3.74e+05 | 48244 | 2.918 |
 | Berlin52 | Meilleur opérateur statique (validation) | 8833 | 685.75 | 8867.733 ± 443.481 | 3/30 (10%); 0/30 / 19/30 | 6.24e+05 | 39509 | 2.82 |
 | st70 | Fixe | 865 | 71.5 | 875.233 ± 49.74 | 0/30 (10%); 0/30 / 2/30 | — | — | 3.923 |
 | st70 | Roulette | 851.5 | 62.5 | 865 ± 48.514 | 0/30 (10%); 0/30 / 4/30 | — | — | 4.084 |
-| st70 | Jeu | 888.5 | 45.25 | 882.067 ± 39.329 | 0/30 (10%); 0/30 / 2/30 | — | — | 4.569 |
+| st70 | Réplicateur | 888.5 | 45.25 | 882.067 ± 39.329 | 0/30 (10%); 0/30 / 2/30 | — | — | 4.569 |
+| st70 | Regret Matching | 860 | 77.5 | 856.233 ± 53.295 | 0/30 (10%); 0/30 / 7/30 | — | — | 4.168 |
 | st70 | Meilleur opérateur statique (validation) | 871.5 | 93.5 | 867.233 ± 55.905 | 0/30 (10%); 0/30 / 4/30 | — | — | 3.48 |
 | kroA100 | Fixe | 33215.5 | 2333.75 | 33053.6 ± 1748.205 | 0/30 (10%); 0/30 / 0/30 | — | — | 5.719 |
 | kroA100 | Roulette | 33533 | 2998 | 33591.067 ± 2356.309 | 0/30 (10%); 0/30 / 0/30 | — | — | 5.872 |
-| kroA100 | Jeu | 32949.5 | 3074.75 | 33004.533 ± 1989.109 | 0/30 (10%); 0/30 / 0/30 | — | — | 7.539 |
+| kroA100 | Réplicateur | 32949.5 | 3074.75 | 33004.533 ± 1989.109 | 0/30 (10%); 0/30 / 0/30 | — | — | 7.539 |
+| kroA100 | Regret Matching | 32571 | 2566 | 32320.967 ± 2157.614 | 0/30 (10%); 0/30 / 0/30 | — | — | 6.207 |
 | kroA100 | Meilleur opérateur statique (validation) | 33594.5 | 2309.5 | 33522.067 ± 2117.017 | 0/30 (10%); 0/30 / 0/30 | — | — | 5.853 |
 <!-- AUTO_RESULTS_LARGE_END -->
+
+La figure 4 présente la convergence sur Rosenbrock-30D au budget supérieur,
+où le réplicateur atteint le seuil sur 30 runs sur 30, contre 27 pour le GA
+fixe et la roulette.
+
+![Convergence sur Rosenbrock-30D au budget supérieur](../results/convergence_rosenbrock30_scaled_large.png)
+
+*Figure 4. Convergence sur Rosenbrock-30D au budget supérieur mis à l’échelle.*
+
+### Écart à l'optimum et coût sur Berlin52
+
+L'optimum TSPLIB de Berlin52 est 7 542. Le tableau exprime la qualité des
+solutions en écart relatif à cet optimum et rapporte le temps moyen ainsi que
+le surcoût par rapport au GA fixe. Ces métriques sont recalculées depuis les
+runs de test, sans nouvelle sélection de paramètres.
+
+<!-- AUTO_BERLIN_GAP_START -->
+| Budget | Méthode | Runs | Valeur moyenne | Écart moyen à l'optimum | Temps moyen (s) | Surcoût vs GA fixe |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 400 | GA fixe | 30 | 13149 | 74.34% | 0.108 | 0% |
+| 2 400 | Réplicateur | 30 | 13027.7 | 72.74% | 0.15 | 38.2% |
+| 2 400 | Regret Matching | 30 | 12680.067 | 68.13% | 0.113 | 4.2% |
+| 2 400 | Roulette | 30 | 12783.9 | 69.5% | 0.13 | 20% |
+| Supérieur mis à l'échelle | GA fixe | 30 | 8845.833 | 17.29% | 2.668 | 0% |
+| Supérieur mis à l'échelle | Réplicateur | 30 | 8619.067 | 14.28% | 3.645 | 36.6% |
+| Supérieur mis à l'échelle | Regret Matching | 30 | 8822.1 | 16.97% | 2.918 | 9.4% |
+| Supérieur mis à l'échelle | Roulette | 30 | 8700.833 | 15.37% | 3.093 | 15.9% |
+<!-- AUTO_BERLIN_GAP_END -->
+
+![Convergence sur Berlin52 au budget supérieur](../results/convergence_berlin52_scaled_large.png)
+
+*Figure 5. Convergence sur Berlin52 au budget supérieur mis à l’échelle.*
+
+### Nouvelle méthode : Regret Matching
+
+Regret Matching est évalué sur les mêmes 12 instances, graines, budgets et
+opérateurs que les méthodes de référence. Il reçoit les paramètres de
+population et de mise à jour gelés pour le réplicateur; son taux
+d'apprentissage et sa congestion ne sont pas utilisés. Comme chaque run
+n'observe que l'opérateur sélectionné, l'algorithme utilise des récompenses
+pondérées par l'inverse de la probabilité de sélection; le plancher de
+probabilité garantit cette exploration. A12 supérieur à 0,5 favorise le
+réplicateur dans le tableau.
+
+<!-- AUTO_REGRET_MATCHING_START -->
+Comparaison directe avec le réplicateur :
+
+| Instance | Budget | Médiane réplicateur | Médiane Regret Matching | A12 (réplicateur meilleur) | p de Wilcoxon, Holm |
+| --- | --- | --- | --- | --- | --- |
+| Rastrigin-10D | 2 400 | 2.342 | 2.034 | 0.406 | 1 |
+| Rastrigin-30D | 2 400 | 56.298 | 54.556 | 0.437 | 1 |
+| Rosenbrock-10D | 2 400 | 6.975 | 7.423 | 0.548 | 1 |
+| Rosenbrock-30D | 2 400 | 36.233 | 54.511 | 0.59 | 1 |
+| Ackley-10D | 2 400 | 0.124 | 0.08 | 0.193 | 0.0154 |
+| Griewank-10D | 2 400 | 0.205 | 0.198 | 0.382 | 1 |
+| TSP-20 | 2 400 | 450.775 | 435.14 | 0.39 | 1 |
+| TSP-50 | 2 400 | 1122.98 | 1098.864 | 0.399 | 1 |
+| eil51 | 2 400 | 746 | 751 | 0.476 | 1 |
+| Berlin52 | 2 400 | 13097 | 12618 | 0.339 | 1 |
+| st70 | 2 400 | 1626 | 1592 | 0.428 | 1 |
+| kroA100 | 2 400 | 73850 | 72467 | 0.326 | 1 |
+| Rastrigin-10D | Supérieur mis à l'échelle | 0 | 0 | 0.042 | 0 |
+| Rastrigin-30D | Supérieur mis à l'échelle | 0.018 | 0.011 | 0.342 | 1 |
+| Rosenbrock-10D | Supérieur mis à l'échelle | 5.653 | 5.436 | 0.458 | 1 |
+| Rosenbrock-30D | Supérieur mis à l'échelle | 26.521 | 26.085 | 0.348 | 1 |
+| Ackley-10D | Supérieur mis à l'échelle | 0.009 | 0.004 | 0.019 | 0 |
+| Griewank-10D | Supérieur mis à l'échelle | 0.04 | 0.02 | 0.231 | 0.1836 |
+| TSP-20 | Supérieur mis à l'échelle | 386.375 | 386.375 | 0.57 | 1 |
+| TSP-50 | Supérieur mis à l'échelle | 657.421 | 649.227 | 0.484 | 1 |
+| eil51 | Supérieur mis à l'échelle | 487 | 482 | 0.404 | 1 |
+| Berlin52 | Supérieur mis à l'échelle | 8582 | 8792.5 | 0.636 | 1 |
+| st70 | Supérieur mis à l'échelle | 888.5 | 860 | 0.339 | 1 |
+| kroA100 | Supérieur mis à l'échelle | 32949.5 | 32571 | 0.418 | 1 |
+
+Comparaisons de Regret Matching aux références :
+
+| Budget | Référence | Instances où RM est meilleur | Instances où RM est moins bon | Différences significatives après Holm |
+| --- | --- | --- | --- | --- |
+| 2 400 | GA fixe | 8/12 | 4/12 | 2 |
+| 2 400 | Roulette | 11/12 | 1/12 | 1 |
+| 2 400 | Meilleur opérateur statique | 3/12 | 9/12 | 1 |
+| Supérieur mis à l'échelle | GA fixe | 11/12 | 0/12 | 2 |
+| Supérieur mis à l'échelle | Roulette | 8/12 | 3/12 | 2 |
+| Supérieur mis à l'échelle | Meilleur opérateur statique | 8/12 | 3/12 | 0 |
+
+Regret Matching contre GA fixe — à 2 400 évaluations : médiane plus basse sur 8/12 instances et plus haute sur 4; contrastes significatifs : Ackley-10D (RM meilleur), Griewank-10D (RM meilleur).
+
+Regret Matching contre Roulette — à 2 400 évaluations : médiane plus basse sur 11/12 instances et plus haute sur 1; contrastes significatifs : Ackley-10D (RM meilleur).
+
+Regret Matching contre Meilleur opérateur statique — à 2 400 évaluations : médiane plus basse sur 3/12 instances et plus haute sur 9; contrastes significatifs : Rastrigin-10D (RM meilleur).
+
+Regret Matching contre GA fixe — au budget supérieur mis à l'échelle : médiane plus basse sur 11/12 instances et plus haute sur 0; contrastes significatifs : Ackley-10D (RM meilleur), Rastrigin-10D (RM meilleur).
+
+Regret Matching contre Roulette — au budget supérieur mis à l'échelle : médiane plus basse sur 8/12 instances et plus haute sur 3; contrastes significatifs : Ackley-10D (RM meilleur), Rastrigin-10D (RM meilleur).
+
+Regret Matching contre Meilleur opérateur statique — au budget supérieur mis à l'échelle : médiane plus basse sur 8/12 instances et plus haute sur 3; aucun contraste n'est significatif.
+<!-- AUTO_REGRET_MATCHING_END -->
+
+Les figures 6 et 7 montrent l'évolution moyenne des probabilités de sélection
+de Regret Matching. Sur TSP-20, elles se stabilisent tôt : l'opérateur 3 est
+le moins utilisé (environ 0,07 en fin de run), tandis que les opérateurs 1, 2
+et 4 se situent entre 0,25 et 0,27.
+
+![Probabilités de sélection de Regret Matching sur Rastrigin-10D](../results/regret_matching_dynamics_rastrigin10.png)
+
+*Figure 6. Probabilités de sélection de Regret Matching sur Rastrigin-10D.*
+
+![Probabilités de sélection de Regret Matching sur TSP-20](../results/regret_matching_dynamics_tsp20.png)
+
+*Figure 7. Probabilités de sélection de Regret Matching sur TSP-20.*
 
 Les tests ci-dessous incluent la différence médiane, son intervalle bootstrap,
 l'effet A12, la valeur p de Wilcoxon corrigée et la comparaison exacte des
 succès. La correction de Holm couvre les deux budgets, les 12 instances et
-les trois références adaptatives ou statiques prévues.
+les références et les deux méthodes adaptatives comparées.
 
 <!-- AUTO_TESTS_START -->
-| Instance | Comparaison | Différence médiane appariée | IC bootstrap 95 % | A12 (jeu meilleur) | p de Wilcoxon, Holm | p succès exacte, Holm |
+| Instance | Comparaison | Différence médiane appariée | IC bootstrap 95 % | A12 (première méthode meilleure) | p de Wilcoxon, Holm | p succès exacte, Holm |
 | --- | --- | --- | --- | --- | --- | --- |
-| Ackley-10D | Jeu / GA fixe | -0.047 | [-0.077; -0.014] | 0.78 | 0.0584 | 1 |
+| Ackley-10D | Jeu / GA fixe | -0.047 | [-0.077; -0.014] | 0.78 | 0.1308 | 1 |
 | Ackley-10D | Jeu / roulette | 0.008 | [-0.02; 0.021] | 0.523 | 1 | 1 |
-| Ackley-10D | Jeu / meilleur opérateur statique | 0.046 | [0.027; 0.068] | 0.16 | 0.0001 | 1 |
+| Ackley-10D | Jeu / meilleur opérateur statique | 0.046 | [0.027; 0.068] | 0.16 | 0.0003 | 1 |
+| Ackley-10D | Réplicateur / Regret Matching | 0.03 | [0.012; 0.053] | 0.193 | 0.0154 | 1 |
 | Berlin52 | Jeu / GA fixe | -188.5 | [-333; 245] | 0.526 | 1 | 1 |
 | Berlin52 | Jeu / roulette | 149.5 | [-99; 558.5] | 0.384 | 1 | 1 |
 | Berlin52 | Jeu / meilleur opérateur statique | 340.5 | [-111.5; 647] | 0.316 | 1 | 1 |
-| eil51 | Jeu / GA fixe | -11 | [-22.5; 28] | 0.446 | 1 | 1 |
+| Berlin52 | Réplicateur / Regret Matching | 347.5 | [45; 635.5] | 0.339 | 1 | 1 |
+| eil51 | Jeu / GA fixe | -11 | [-22.5; 27] | 0.446 | 1 | 1 |
 | eil51 | Jeu / roulette | -0.5 | [-29; 22] | 0.517 | 1 | 1 |
 | eil51 | Jeu / meilleur opérateur statique | 22.5 | [-8.5; 62.5] | 0.356 | 1 | 1 |
-| Griewank-10D | Jeu / GA fixe | -0.076 | [-0.124; -0.006] | 0.712 | 0.472 | 1 |
-| Griewank-10D | Jeu / roulette | -0.059 | [-0.071; -0.033] | 0.679 | 0.2939 | 1 |
-| Griewank-10D | Jeu / meilleur opérateur statique | 0.055 | [-0; 0.089] | 0.266 | 0.2776 | 1 |
-| kroA100 | Jeu / GA fixe | -1579.5 | [-3547; 1498.5] | 0.576 | 1 | 1 |
+| eil51 | Réplicateur / Regret Matching | 7 | [-23; 24] | 0.476 | 1 | 1 |
+| Griewank-10D | Jeu / GA fixe | -0.076 | [-0.124; -0.006] | 0.712 | 1 | 1 |
+| Griewank-10D | Jeu / roulette | -0.059 | [-0.071; -0.033] | 0.679 | 0.6577 | 1 |
+| Griewank-10D | Jeu / meilleur opérateur statique | 0.055 | [0.003; 0.089] | 0.266 | 0.616 | 1 |
+| Griewank-10D | Réplicateur / Regret Matching | 0.029 | [-0.013; 0.082] | 0.382 | 1 | 1 |
+| kroA100 | Jeu / GA fixe | -1579.5 | [-3390; 1562.5] | 0.576 | 1 | 1 |
 | kroA100 | Jeu / roulette | -727 | [-2498; 3572.5] | 0.471 | 1 | 1 |
-| kroA100 | Jeu / meilleur opérateur statique | 2291.5 | [856; 4397] | 0.277 | 0.1797 | 1 |
-| Rastrigin-10D | Jeu / GA fixe | 1.035 | [0.714; 1.324] | 0.229 | 0.0453 | 1 |
-| Rastrigin-10D | Jeu / roulette | 0.992 | [-1.035; 1.297] | 0.404 | 1 | 1 |
-| Rastrigin-10D | Jeu / meilleur opérateur statique | -2.793 | [-3.95; -0.97] | 0.861 | 0.0013 | 1 |
-| Rastrigin-30D | Jeu / GA fixe | 12.808 | [7.675; 15.65] | 0.308 | 0.7925 | 1 |
-| Rastrigin-30D | Jeu / roulette | 6.12 | [-0.414; 14.144] | 0.35 | 1 | 1 |
-| Rastrigin-30D | Jeu / meilleur opérateur statique | -5.887 | [-14.79; 5.176] | 0.648 | 1 | 1 |
-| Rosenbrock-10D | Jeu / GA fixe | -0.188 | [-0.596; 0.177] | 0.582 | 1 | 1 |
-| Rosenbrock-10D | Jeu / roulette | -0.201 | [-0.719; 0.212] | 0.538 | 1 | 1 |
+| kroA100 | Jeu / meilleur opérateur statique | 2291.5 | [865.5; 4529] | 0.277 | 0.3981 | 1 |
+| kroA100 | Réplicateur / Regret Matching | 2027 | [-604; 4313] | 0.326 | 1 | 1 |
+| Rastrigin-10D | Jeu / GA fixe | 1.035 | [0.49; 1.49] | 0.229 | 0.1006 | 1 |
+| Rastrigin-10D | Jeu / roulette | 0.992 | [-1.035; 1.384] | 0.404 | 1 | 1 |
+| Rastrigin-10D | Jeu / meilleur opérateur statique | -2.793 | [-3.95; -0.949] | 0.861 | 0.0029 | 1 |
+| Rastrigin-10D | Réplicateur / Regret Matching | 0.709 | [-0.611; 1.106] | 0.406 | 1 | 1 |
+| Rastrigin-30D | Jeu / GA fixe | 12.808 | [7.675; 15.403] | 0.308 | 1 | 1 |
+| Rastrigin-30D | Jeu / roulette | 6.12 | [-0.899; 14.475] | 0.35 | 1 | 1 |
+| Rastrigin-30D | Jeu / meilleur opérateur statique | -5.887 | [-14.256; 5.29] | 0.648 | 1 | 1 |
+| Rastrigin-30D | Réplicateur / Regret Matching | 1.394 | [-8.677; 8.403] | 0.437 | 1 | 1 |
+| Rosenbrock-10D | Jeu / GA fixe | -0.188 | [-0.61; 0.177] | 0.582 | 1 | 1 |
+| Rosenbrock-10D | Jeu / roulette | -0.201 | [-0.736; 0.343] | 0.538 | 1 | 1 |
 | Rosenbrock-10D | Jeu / meilleur opérateur statique | -0.193 | [-0.65; 0.365] | 0.534 | 1 | 1 |
-| Rosenbrock-30D | Jeu / GA fixe | -18.495 | [-35.227; -2.284] | 0.68 | 1 | 1 |
+| Rosenbrock-10D | Réplicateur / Regret Matching | 0.408 | [-0.207; 0.697] | 0.548 | 1 | 1 |
+| Rosenbrock-30D | Jeu / GA fixe | -18.495 | [-35.227; -2.268] | 0.68 | 1 | 1 |
 | Rosenbrock-30D | Jeu / roulette | -2.675 | [-8.339; 2.269] | 0.608 | 1 | 1 |
-| Rosenbrock-30D | Jeu / meilleur opérateur statique | 0.781 | [-1.176; 14.758] | 0.447 | 1 | 1 |
+| Rosenbrock-30D | Jeu / meilleur opérateur statique | 0.781 | [-1.176; 15.26] | 0.447 | 1 | 1 |
+| Rosenbrock-30D | Réplicateur / Regret Matching | -0.276 | [-5.921; 6.725] | 0.59 | 1 | 1 |
 | st70 | Jeu / GA fixe | 9 | [-39; 44.5] | 0.468 | 1 | 1 |
 | st70 | Jeu / roulette | 12 | [-45; 33] | 0.539 | 1 | 1 |
-| st70 | Jeu / meilleur opérateur statique | 38 | [-21.5; 88.5] | 0.35 | 1 | 1 |
+| st70 | Jeu / meilleur opérateur statique | 38 | [-21.5; 83.5] | 0.35 | 1 | 1 |
+| st70 | Réplicateur / Regret Matching | 12 | [-44; 69] | 0.428 | 1 | 1 |
 | TSP-20 | Jeu / GA fixe | -3.908 | [-20.589; 36.972] | 0.437 | 1 | 1 |
 | TSP-20 | Jeu / roulette | -3.901 | [-13.867; 24.761] | 0.479 | 1 | 1 |
 | TSP-20 | Jeu / meilleur opérateur statique | -1.256 | [-34.309; 13.993] | 0.539 | 1 | 1 |
-| TSP-50 | Jeu / GA fixe | 9.843 | [-66.655; 61.457] | 0.48 | 1 | 1 |
-| TSP-50 | Jeu / roulette | 10.457 | [-21.594; 40.5] | 0.433 | 1 | 1 |
+| TSP-20 | Réplicateur / Regret Matching | 2.882 | [-7.302; 27.416] | 0.39 | 1 | 1 |
+| TSP-50 | Jeu / GA fixe | 9.843 | [-67.015; 61.457] | 0.48 | 1 | 1 |
+| TSP-50 | Jeu / roulette | 10.457 | [-21.594; 41.656] | 0.433 | 1 | 1 |
 | TSP-50 | Jeu / meilleur opérateur statique | 41.43 | [-1.234; 74.634] | 0.361 | 1 | 1 |
+| TSP-50 | Réplicateur / Regret Matching | -0.828 | [-31.259; 81.258] | 0.399 | 1 | 1 |
 
-| Instance | Comparaison | Différence médiane appariée | IC bootstrap 95 % | A12 (jeu meilleur) | p de Wilcoxon, Holm | p succès exacte, Holm |
+| Instance | Comparaison | Différence médiane appariée | IC bootstrap 95 % | A12 (première méthode meilleure) | p de Wilcoxon, Holm | p succès exacte, Holm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Ackley-10D | Jeu / GA fixe | 0.001 | [-0.001; 0.002] | 0.478 | 1 | 1 |
 | Ackley-10D | Jeu / roulette | 0.001 | [-0; 0.002] | 0.402 | 1 | 1 |
 | Ackley-10D | Jeu / meilleur opérateur statique | 0.005 | [0.003; 0.005] | 0.009 | 0 | 1 |
-| Berlin52 | Jeu / GA fixe | -249.5 | [-521.5; 36] | 0.677 | 1 | 1 |
+| Ackley-10D | Réplicateur / Regret Matching | 0.004 | [0.004; 0.006] | 0.019 | 0 | 1 |
+| Berlin52 | Jeu / GA fixe | -249.5 | [-521.5; 43.35] | 0.677 | 1 | 1 |
 | Berlin52 | Jeu / roulette | -67.5 | [-212.5; 69.5] | 0.562 | 1 | 1 |
-| Berlin52 | Jeu / meilleur opérateur statique | -231 | [-416.525; -115] | 0.69 | 0.4967 | 1 |
+| Berlin52 | Jeu / meilleur opérateur statique | -231 | [-416; -114.475] | 0.69 | 1 | 1 |
+| Berlin52 | Réplicateur / Regret Matching | -127 | [-409; 25] | 0.636 | 1 | 1 |
 | eil51 | Jeu / GA fixe | 9 | [-13; 20] | 0.487 | 1 | 1 |
-| eil51 | Jeu / roulette | 11 | [-2.5; 16.5] | 0.368 | 1 | 1 |
-| eil51 | Jeu / meilleur opérateur statique | 7.5 | [-15; 23.5] | 0.502 | 1 | 1 |
-| Griewank-10D | Jeu / GA fixe | -0 | [-0.012; 0.01] | 0.498 | 1 | 1 |
-| Griewank-10D | Jeu / roulette | 0.007 | [-0.006; 0.012] | 0.446 | 1 | 1 |
-| Griewank-10D | Jeu / meilleur opérateur statique | 0.013 | [0.006; 0.018] | 0.353 | 1 | 1 |
-| kroA100 | Jeu / GA fixe | 371.5 | [-901; 1357.5] | 0.498 | 1 | 1 |
-| kroA100 | Jeu / roulette | -439 | [-1083; 625.5] | 0.559 | 1 | 1 |
+| eil51 | Jeu / roulette | 11 | [-2.762; 16.5] | 0.368 | 1 | 1 |
+| eil51 | Jeu / meilleur opérateur statique | 7.5 | [-14.762; 23.5] | 0.502 | 1 | 1 |
+| eil51 | Réplicateur / Regret Matching | 16 | [-7.5; 22] | 0.404 | 1 | 1 |
+| Griewank-10D | Jeu / GA fixe | -0 | [-0.013; 0.01] | 0.498 | 1 | 1 |
+| Griewank-10D | Jeu / roulette | 0.007 | [-0.004; 0.012] | 0.446 | 1 | 1 |
+| Griewank-10D | Jeu / meilleur opérateur statique | 0.013 | [0.006; 0.019] | 0.353 | 1 | 1 |
+| Griewank-10D | Réplicateur / Regret Matching | 0.024 | [0.008; 0.033] | 0.231 | 0.1836 | 1 |
+| kroA100 | Jeu / GA fixe | 371.5 | [-848; 1357.5] | 0.498 | 1 | 1 |
+| kroA100 | Jeu / roulette | -439 | [-1083; 621] | 0.559 | 1 | 1 |
 | kroA100 | Jeu / meilleur opérateur statique | -513.5 | [-2003.5; 940] | 0.563 | 1 | 1 |
+| kroA100 | Réplicateur / Regret Matching | 429.5 | [-724.5; 2098] | 0.418 | 1 | 1 |
 | Rastrigin-10D | Jeu / GA fixe | 0 | [-0; 0] | 0.496 | 1 | 1 |
 | Rastrigin-10D | Jeu / roulette | 0 | [-0; 0] | 0.403 | 1 | 1 |
 | Rastrigin-10D | Jeu / meilleur opérateur statique | 0 | [0; 0] | 0.038 | 0 | 1 |
+| Rastrigin-10D | Réplicateur / Regret Matching | 0 | [0; 0] | 0.042 | 0 | 1 |
 | Rastrigin-30D | Jeu / GA fixe | -0.004 | [-0.009; 0.002] | 0.638 | 1 | 1 |
 | Rastrigin-30D | Jeu / roulette | -0.004 | [-0.008; 0.002] | 0.664 | 1 | 1 |
-| Rastrigin-30D | Jeu / meilleur opérateur statique | 0.004 | [0.001; 0.009] | 0.261 | 0.6359 | 1 |
-| Rosenbrock-10D | Jeu / GA fixe | -0.251 | [-0.6; -0.076] | 0.668 | 1 | 1 |
-| Rosenbrock-10D | Jeu / roulette | -0.203 | [-0.467; 0.069] | 0.572 | 1 | 1 |
-| Rosenbrock-10D | Jeu / meilleur opérateur statique | 0.42 | [-0.081; 0.585] | 0.343 | 1 | 1 |
-| Rosenbrock-30D | Jeu / GA fixe | -0.128 | [-0.649; 0.79] | 0.576 | 1 | 1 |
-| Rosenbrock-30D | Jeu / roulette | -0.088 | [-0.399; 0.048] | 0.618 | 1 | 1 |
+| Rastrigin-30D | Jeu / meilleur opérateur statique | 0.004 | [0.001; 0.009] | 0.261 | 1 | 1 |
+| Rastrigin-30D | Réplicateur / Regret Matching | 0.006 | [-0; 0.01] | 0.342 | 1 | 1 |
+| Rosenbrock-10D | Jeu / GA fixe | -0.251 | [-0.576; -0.076] | 0.668 | 1 | 1 |
+| Rosenbrock-10D | Jeu / roulette | -0.203 | [-0.475; 0.069] | 0.572 | 1 | 1 |
+| Rosenbrock-10D | Jeu / meilleur opérateur statique | 0.42 | [-0.081; 0.597] | 0.343 | 1 | 1 |
+| Rosenbrock-10D | Réplicateur / Regret Matching | 0.325 | [-0.027; 0.629] | 0.458 | 1 | 1 |
+| Rosenbrock-30D | Jeu / GA fixe | -0.128 | [-0.587; 0.79] | 0.576 | 1 | 1 |
+| Rosenbrock-30D | Jeu / roulette | -0.088 | [-0.501; 0.046] | 0.618 | 1 | 1 |
 | Rosenbrock-30D | Jeu / meilleur opérateur statique | 0.278 | [-0.212; 0.406] | 0.377 | 1 | 1 |
-| st70 | Jeu / GA fixe | 12.5 | [-13.5; 33] | 0.442 | 1 | 1 |
-| st70 | Jeu / roulette | 20.5 | [-5; 50] | 0.364 | 1 | 1 |
-| st70 | Jeu / meilleur opérateur statique | 12 | [-26.5; 54.5] | 0.421 | 1 | 1 |
+| Rosenbrock-30D | Réplicateur / Regret Matching | 0.279 | [-0.087; 0.775] | 0.348 | 1 | 1 |
+| st70 | Jeu / GA fixe | 12.5 | [-13.5; 28.5] | 0.442 | 1 | 1 |
+| st70 | Jeu / roulette | 20.5 | [-5; 53] | 0.364 | 1 | 1 |
+| st70 | Jeu / meilleur opérateur statique | 12 | [-26.5; 54.763] | 0.421 | 1 | 1 |
+| st70 | Réplicateur / Regret Matching | 33.5 | [9; 53.5] | 0.339 | 1 | 1 |
 | TSP-20 | Jeu / GA fixe | 0 | [0; 0] | 0.583 | 1 | 1 |
 | TSP-20 | Jeu / roulette | -0 | [-0; 0] | 0.683 | 1 | 1 |
-| TSP-20 | Jeu / meilleur opérateur statique | 0 | [-0; 0] | 0.68 | 0.15 | 1 |
-| TSP-50 | Jeu / GA fixe | -7.6 | [-27.473; 7.236] | 0.602 | 1 | 1 |
+| TSP-20 | Jeu / meilleur opérateur statique | 0 | [-0; 0] | 0.68 | 0.3342 | 1 |
+| TSP-20 | Réplicateur / Regret Matching | 0 | [0; 0] | 0.57 | 1 | 1 |
+| TSP-50 | Jeu / GA fixe | -7.6 | [-27.473; 6.467] | 0.602 | 1 | 1 |
 | TSP-50 | Jeu / roulette | 1.057 | [-25.096; 14.249] | 0.477 | 1 | 1 |
-| TSP-50 | Jeu / meilleur opérateur statique | -24.361 | [-51.14; -9.433] | 0.684 | 0.6359 | 1 |
+| TSP-50 | Jeu / meilleur opérateur statique | -24.361 | [-54.077; -5.735] | 0.684 | 1 | 1 |
+| TSP-50 | Réplicateur / Regret Matching | -2.331 | [-21.019; 32.177] | 0.484 | 1 | 1 |
 <!-- AUTO_TESTS_END -->
 
 ### Vue agrégée sur les 12 instances
 
-Le rang moyen classe les huit méthodes d'après leur médiane par instance
+Le rang moyen classe les neuf méthodes d'après leur médiane par instance
 (rang 1 = meilleure). Les nombres de victoires, égalités et défaites comptent
-les comparaisons appariées à chaque instance contre les sept autres méthodes.
+les comparaisons appariées à chaque instance contre les huit autres méthodes.
 
 <!-- AUTO_AGGREGATE_START -->
-| Budget | Méthode | Victoires | Égalités | Défaites | Rang moyen (8 méthodes) |
+| Budget | Méthode | Victoires | Égalités | Défaites | Rang moyen (9 méthodes) |
 | --- | --- | --- | --- | --- | --- |
-| 2 400 | Opérateur statique k=1 | 59 | 0 | 25 | 3.08 |
-| 2 400 | Jeu | 52 | 1 | 31 | 3.62 |
-| 2 400 | Roulette | 51 | 0 | 33 | 3.75 |
-| 2 400 | GA fixe | 48 | 1 | 35 | 3.96 |
-| 2 400 | Opérateur statique k=2 | 40 | 0 | 44 | 4.67 |
-| 2 400 | Opérateur statique k=3 | 34 | 0 | 50 | 5.17 |
-| 2 400 | Opérateur statique k=4 | 31 | 0 | 53 | 5.42 |
-| 2 400 | Opérateur statique k=0 | 20 | 0 | 64 | 6.33 |
-| Supérieur mis à l'échelle | Jeu | 51 | 8 | 25 | 3.25 |
-| Supérieur mis à l'échelle | Roulette | 55 | 7 | 22 | 3.29 |
-| Supérieur mis à l'échelle | Opérateur statique k=1 | 48 | 7 | 29 | 3.54 |
-| Supérieur mis à l'échelle | GA fixe | 42 | 7 | 35 | 4.04 |
-| Supérieur mis à l'échelle | Opérateur statique k=3 | 38 | 7 | 39 | 4.71 |
-| Supérieur mis à l'échelle | Opérateur statique k=0 | 33 | 7 | 44 | 5.12 |
-| Supérieur mis à l'échelle | Opérateur statique k=2 | 23 | 8 | 53 | 5.92 |
-| Supérieur mis à l'échelle | Opérateur statique k=4 | 17 | 7 | 60 | 6.12 |
+| 2 400 | Regret Matching | 70 | 0 | 26 | 3.17 |
+| 2 400 | Opérateur statique k=1 | 65 | 0 | 31 | 3.58 |
+| 2 400 | Réplicateur | 55 | 1 | 40 | 4.38 |
+| 2 400 | Roulette | 54 | 0 | 42 | 4.5 |
+| 2 400 | GA fixe | 51 | 1 | 44 | 4.71 |
+| 2 400 | Opérateur statique k=2 | 44 | 0 | 52 | 5.33 |
+| 2 400 | Opérateur statique k=3 | 37 | 0 | 59 | 5.92 |
+| 2 400 | Opérateur statique k=4 | 34 | 0 | 62 | 6.17 |
+| 2 400 | Opérateur statique k=0 | 21 | 0 | 75 | 7.25 |
+| Supérieur mis à l'échelle | Regret Matching | 75 | 8 | 13 | 2.25 |
+| Supérieur mis à l'échelle | Roulette | 58 | 8 | 30 | 4.04 |
+| Supérieur mis à l'échelle | Opérateur statique k=1 | 53 | 8 | 35 | 4.08 |
+| Supérieur mis à l'échelle | Réplicateur | 52 | 9 | 35 | 4.12 |
+| Supérieur mis à l'échelle | GA fixe | 42 | 8 | 46 | 5 |
+| Supérieur mis à l'échelle | Opérateur statique k=3 | 39 | 8 | 49 | 5.62 |
+| Supérieur mis à l'échelle | Opérateur statique k=0 | 36 | 8 | 52 | 5.88 |
+| Supérieur mis à l'échelle | Opérateur statique k=2 | 23 | 9 | 64 | 6.92 |
+| Supérieur mis à l'échelle | Opérateur statique k=4 | 17 | 8 | 71 | 7.08 |
 <!-- AUTO_AGGREGATE_END -->
 
 ### E.5 Sensibilité et équilibre
@@ -612,17 +814,74 @@ tracée sur une instance continue et un TSP.
 | TSP-20 | update_every | 5 | 30 | 450.775 | 6/30 |
 <!-- AUTO_SENSITIVITY_END -->
 
+La figure 8 trace la médiane du meilleur résultat selon les paramètres $K$,
+$\eta$, $\mu$, la population, $\rho$ et l'intervalle de mise à jour. Les deux
+instances ayant des échelles de valeurs différentes, les variations sont
+surtout lisibles dans le tableau.
+
+![Analyse de sensibilité sur Rastrigin-10D et TSP-20](../results/sensitivity.png)
+
+*Figure 8. Médiane du meilleur résultat selon les paramètres testés sur Rastrigin-10D et TSP-20.*
+
+### Analyse de sensibilité par Friedman
+
+Les niveaux de chaque facteur sont comparés par blocs de graines avec le test
+de Friedman. Les valeurs p sont corrigées par Holm sur l'ensemble des facteurs
+et instances affichés. Les facteurs à moins de trois niveaux communs ne sont
+pas testés par Friedman.
+
+<!-- AUTO_FRIEDMAN_START -->
+| Instance | Facteur | Niveaux testés | Blocs de graines | Statistique Friedman | p ajustée Holm | Significatif |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rastrigin-10D | Taux d'apprentissage | 0.35;2.0;5.0;10.0 | 30 | 11.04 | 0.0691 | Non |
+| Rastrigin-10D | Congestion | 0.0;0.25;0.5 | 30 | 6.467 | 0.1577 | Non |
+| Rastrigin-10D | Plancher de probabilité | 0.05;0.1;0.2 | 30 | 1.267 | 1 | Non |
+| Rastrigin-10D | Population | 10;20;30;60 | 30 | 20.2 | 0.0011 | Oui |
+| TSP-20 | Taux d'apprentissage | 0.35;2.0;5.0;10.0 | 30 | 10.04 | 0.0911 | Non |
+| TSP-20 | Congestion | 0.0;0.25;0.5 | 30 | 3.267 | 0.5858 | Non |
+| TSP-20 | Plancher de probabilité | 0.05;0.1;0.2 | 30 | 0.267 | 1 | Non |
+| TSP-20 | Population | 10;20;30;60 | 30 | 22.4 | 0.0004 | Oui |
+<!-- AUTO_FRIEDMAN_END -->
+
+### Population de 10 individus
+
+Cette campagne complémentaire reprend quatre cas représentatifs et compare
+les mêmes quatre politiques avec un budget de 2 400 évaluations. Les moyennes
+ci-dessous sont descriptives; les comparaisons appariées et leurs valeurs p
+corrigées sont disponibles dans `results/population10_statistical_tests.csv`.
+
+<!-- AUTO_POPULATION10_START -->
+| Instance | GA fixe | Roulette | Réplicateur | Regret Matching | p Holm (réplicateur / RM) |
+| --- | --- | --- | --- | --- | --- |
+| Rastrigin-10D | 1.419 | 2.236 | 2.577 | 2.151 | 1 |
+| Rosenbrock-10D | 6.357 | 6.252 | 8.195 | 6.425 | 1 |
+| TSP-20 | 451.379 | 456.857 | 446.807 | 446.258 | 1 |
+| Berlin52 | 13149 | 13021.633 | 13235.6 | 12822.333 | 1 |
+
+Une comparaison reste significative après Holm : Rastrigin-10D, game_vs_fixed (p ajustée 0.01333).
+<!-- AUTO_POPULATION10_END -->
+
 La campagne produit des courbes de convergence avec moyenne et écart-type,
 ainsi que médiane et IQR. Elle enregistre également les proportions
-d'opérateurs et la distance à l'équilibre.
+d'opérateurs et la distance à l'équilibre. Les figures 9 et 10 comparent les
+fréquences observées à l'équilibre calculé; les figures 11 et 12 tracent la
+distance à cet équilibre au cours du run.
 
-![Convergence Rastrigin-10D au budget comparable](../results/convergence_rastrigin10_2400.png)
+![Fréquences et équilibre sur Rastrigin-10D](../results/equilibrium_rastrigin10.png)
 
-![Convergence TSP-20 au budget comparable](../results/convergence_tsp20_2400.png)
+*Figure 9. Fréquences $x_t$ et équilibre $x^*$ sur Rastrigin-10D.*
 
-![Fréquences et équilibres sur Rastrigin-10D](../results/equilibrium_rastrigin10.png)
+![Fréquences et équilibre sur TSP-20](../results/equilibrium_tsp20.png)
 
-![Fréquences et équilibres sur TSP-20](../results/equilibrium_tsp20.png)
+*Figure 10. Fréquences $x_t$ et équilibre $x^*$ sur TSP-20.*
+
+![Distance à l’équilibre sur Rastrigin-10D](../results/equilibrium_distance_rastrigin10.png)
+
+*Figure 11. Distance entre $x_t$ et $x^*$ sur Rastrigin-10D.*
+
+![Distance à l’équilibre sur TSP-20](../results/equilibrium_distance_tsp20.png)
+
+*Figure 12. Distance entre $x_t$ et $x^*$ sur TSP-20.*
 
 ### E.6 Attribution du crédit
 
@@ -642,23 +901,27 @@ sont toutes comptées.
 ## F. Analyse et discussion
 
 <!-- AUTO_DISCUSSION_START -->
-Au 2 400 évaluations, les différences médianes appariées jeu − GA fixe favorisent le jeu sur 8/12 instances, sont nulles sur 0 et le défavorisent sur 4. Après correction de Holm, 1 comparaison est significative: Rastrigin-10D (désavantage du jeu, p ajustée = 0.0453, A12 = 0.229).
+Au 2 400 évaluations, les différences médianes appariées jeu − GA fixe favorisent le jeu sur 8/12 instances, sont nulles sur 0 et le défavorisent sur 4. Après correction de Holm, aucune comparaison n'est significative.
 
 Au 2 400 évaluations, les différences médianes appariées jeu − roulette favorisent le jeu sur 6/12 instances, sont nulles sur 0 et le défavorisent sur 6. Après correction de Holm, aucune comparaison n'est significative.
 
-Au 2 400 évaluations, les différences médianes appariées jeu − meilleur opérateur statique choisi sur validation favorisent le jeu sur 4/12 instances, sont nulles sur 0 et le défavorisent sur 8. Après correction de Holm, 2 comparaisons sont significatives: Ackley-10D (désavantage du jeu, p ajustée = 0.000139, A12 = 0.160); Rastrigin-10D (avantage du jeu, p ajustée = 0.00126, A12 = 0.861).
+Au 2 400 évaluations, les différences médianes appariées jeu − meilleur opérateur statique choisi sur validation favorisent le jeu sur 4/12 instances, sont nulles sur 0 et le défavorisent sur 8. Après correction de Holm, 2 comparaisons sont significatives: Ackley-10D (désavantage du jeu, p ajustée = 0.000317, A12 = 0.160); Rastrigin-10D (avantage du jeu, p ajustée = 0.00286, A12 = 0.861).
 
 Au budget supérieur mis à l'échelle, les différences médianes appariées jeu − GA fixe favorisent le jeu sur 6/12 instances, sont nulles sur 1 et le défavorisent sur 5. Après correction de Holm, aucune comparaison n'est significative.
 
 Au budget supérieur mis à l'échelle, les différences médianes appariées jeu − roulette favorisent le jeu sur 6/12 instances, sont nulles sur 0 et le défavorisent sur 6. Après correction de Holm, aucune comparaison n'est significative.
 
-Au budget supérieur mis à l'échelle, les différences médianes appariées jeu − meilleur opérateur statique choisi sur validation favorisent le jeu sur 3/12 instances, sont nulles sur 1 et le défavorisent sur 8. Après correction de Holm, 2 comparaisons sont significatives: Ackley-10D (désavantage du jeu, p ajustée = 1.34e-07, A12 = 0.009); Rastrigin-10D (désavantage du jeu, p ajustée = 2.64e-07, A12 = 0.038).
+Au budget supérieur mis à l'échelle, les différences médianes appariées jeu − meilleur opérateur statique choisi sur validation favorisent le jeu sur 3/12 instances, sont nulles sur 1 et le défavorisent sur 8. Après correction de Holm, 2 comparaisons sont significatives: Ackley-10D (désavantage du jeu, p ajustée = 3.13e-07, A12 = 0.009); Rastrigin-10D (désavantage du jeu, p ajustée = 6.18e-07, A12 = 0.038).
 
 Le temps moyen des runs du jeu représente 1.43 fois celui du GA fixe à 2 400 évaluations et 1.34 fois au budget supérieur. Les tableaux donnent les médianes et IQR à côté des moyennes et écarts-types.
 
 La campagne plus longue utilise un budget proportionnel à la dimension (24 000 évaluations pour 10 dimensions ou 20 villes, puis mise à l'échelle linéaire). Les succès TSP sont mesurés par rapport à l'optimum TSPLIB, ou à la meilleure tournée d'une référence indépendante pour les TSP synthétiques. Les tests portent sur les graines de test et ne servent pas à retuner les paramètres.
 
 Réponse à la question : le jeu n'apporte pas de gain général robuste. À 2 400 évaluations, il fait mieux que l'opérateur statique choisi sur Rastrigin-10D, mais moins bien sur Ackley-10D; il est aussi significativement moins bon que le GA fixe sur Rastrigin-10D. Au budget supérieur, aucune comparaison contre le GA fixe ou la roulette ne reste significative, et le jeu est significativement moins bon que l'opérateur statique choisi sur Ackley-10D et Rastrigin-10D. Il coûte davantage en temps. Les résultats suggèrent que la qualité du pool d'opérateurs et la taille de population pèsent au moins autant que la règle du jeu; cette observation reste limitée aux instances et budgets étudiés. Les optima de référence des TSP synthétiques sont des seuils issus de runs longs, pas des optima prouvés.
+
+Regret Matching n'est pas meilleur dans toutes les situations : 8 des 72 comparaisons appariées contre le GA fixe, la roulette et le meilleur opérateur statique restent significatives après Holm. Le sens de l'effet dépend du budget et de la référence (tableaux ci-dessus).
+
+À population 10, une comparaison sur 20 reste significative après Holm; la campagne ne conclut donc pas à un avantage général de l'une des méthodes.
 <!-- AUTO_DISCUSSION_END -->
 
 Le modèle ne représente pas une interaction stratégique mesurée entre
@@ -688,23 +951,26 @@ source des tableaux; les valeurs du rapport ne sont pas ressaisies à la main.
    selection of evolutionary operators based on online learning and fitness
    landscape analysis ». *Soft Computing*, 20, 3889–3914.
    https://doi.org/10.1007/s00500-016-2126-x
-2. Yang, G. (2017). « Game Theory-Inspired Evolutionary Algorithm for Global
+2. Hart, S. et Mas-Colell, A. (2000). « A Simple Adaptive Procedure Leading
+   to Correlated Equilibrium ». *Econometrica*, 68(5), 1127–1150.
+   https://doi.org/10.1111/1468-0262.00153
+3. Yang, G. (2017). « Game Theory-Inspired Evolutionary Algorithm for Global
    Optimization ». *Algorithms*, 10(4), article 111.
    https://doi.org/10.3390/a10040111
-3. Leboucher, C., Shin, H.-S., Chelouah, R., Le Ménec, S., Siarry, P.,
+4. Leboucher, C., Shin, H.-S., Chelouah, R., Le Ménec, S., Siarry, P.,
    Formoso, M., Tsourdos, A. et Kotenkoff, A. (2018). « An Enhanced Particle
    Swarm Optimisation Method Integrated With Evolutionary Game Theory ».
    *IEEE Transactions on Games*, 10(2), 221–230.
    https://doi.org/10.1109/TG.2017.2787343
-4. Liu, H. et Nishi, T. (2022). « Strategy dynamics particle swarm
+5. Liu, H. et Nishi, T. (2022). « Strategy dynamics particle swarm
    optimizer ». *Information Sciences*, 582, 665–703.
    https://doi.org/10.1016/j.ins.2021.10.028
-5. Cuevas, E., Luque, A., Aguirre, N., Navarro, M. A. et Rodríguez, A.
+6. Cuevas, E., Luque, A., Aguirre, N., Navarro, M. A. et Rodríguez, A.
    (2024). « Metaheuristic optimization with dynamic strategy adaptation: An
    evolutionary game theory approach ». *Physica A: Statistical Mechanics and
    its Applications*, 645, article 129831.
    https://doi.org/10.1016/j.physa.2024.129831
-6. Reinelt, G. (1991). « TSPLIB—A Traveling Salesman Problem Library ».
+7. Reinelt, G. (1991). « TSPLIB—A Traveling Salesman Problem Library ».
    *ORSA Journal on Computing*, 3(4), 376–384.
 https://doi.org/10.1287/ijoc.3.4.376
 

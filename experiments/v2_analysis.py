@@ -6,6 +6,7 @@ import csv
 import gzip
 import json
 import os
+import shutil
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -107,38 +108,41 @@ def paired_statistics(rows, chosen_path: Path):
                int(row["seed"])): row for row in rows}
     pairs = []
     rng = np.random.default_rng(113)
-    baselines = ("fixed", "roulette", "single_best")
+    comparisons = [(method, baseline)
+                   for method in ("game", "regret_matching")
+                   for baseline in ("fixed", "roulette", "single_best")]
+    comparisons.append(("game", "regret_matching"))
     for instance in sorted({row["instance"] for row in rows}):
         family = "tsp" if rows and instance.lower().startswith(("tsp", "eil", "berlin", "st", "kro")) else "continuous"
         selected_single = (chosen.get("families", {}).get(family, {})
                            .get("single_best", {}).get("method"))
         for budget_label in sorted({row["budget_label"] for row in rows}):
-            for baseline in baselines:
-                method = selected_single if baseline == "single_best" else baseline
-                if method is None:
+            for method_a, baseline in comparisons:
+                method_b = selected_single if baseline == "single_best" else baseline
+                if method_b is None:
                     continue
                 seeds = sorted(seed for problem, budget, alg, seed in by_key
                                if problem == instance and budget == budget_label
-                               and alg == "game"
-                               and (instance, budget_label, method, seed) in by_key)
+                               and alg == method_a
+                               and (instance, budget_label, method_b, seed) in by_key)
                 if not seeds:
                     continue
-                game_rows = [by_key[(instance, budget_label, "game", seed)]
-                             for seed in seeds]
-                ref_rows = [by_key[(instance, budget_label, method, seed)]
+                first_rows = [by_key[(instance, budget_label, method_a, seed)]
+                              for seed in seeds]
+                second_rows = [by_key[(instance, budget_label, method_b, seed)]
                             for seed in seeds]
-                game = [float(row["best"]) for row in game_rows]
-                reference = [float(row["best"]) for row in ref_rows]
-                differences = np.asarray(game) - np.asarray(reference)
+                first = [float(row["best"]) for row in first_rows]
+                second = [float(row["best"]) for row in second_rows]
+                differences = np.asarray(first) - np.asarray(second)
                 if np.allclose(differences, 0.0):
                     stat, p_value = 0.0, 1.0
                 else:
-                    test = wilcoxon(game, reference, alternative="two-sided",
+                    test = wilcoxon(first, second, alternative="two-sided",
                                     zero_method="pratt", method="auto")
                     stat, p_value = float(test.statistic), float(test.pvalue)
-                a12, median_diff, ci = _paired_effect(game, reference, rng)
+                a12, median_diff, ci = _paired_effect(first, second, rng)
                 discord_game = discord_ref = 0
-                for left, right in zip(game_rows, ref_rows):
+                for left, right in zip(first_rows, second_rows):
                     left_success = int(float(left["success"]))
                     right_success = int(float(right["success"]))
                     discord_game += int(left_success == 1 and right_success == 0)
@@ -150,13 +154,14 @@ def paired_statistics(rows, chosen_path: Path):
                              if discordant else 1.0)
                 pairs.append({
                     "instance": instance, "budget_label": budget_label,
-                    "comparison": "game_vs_" + baseline,
-                    "reference_method": method, "n_pairs": len(seeds),
+                    "comparison": method_a + "_vs_" + baseline,
+                    "method_a": method_a, "method_b": method_b,
+                    "reference_method": method_b, "n_pairs": len(seeds),
                     "wilcoxon_statistic": stat, "p_raw": p_value,
-                    "median_paired_difference_game_minus_reference": median_diff,
+                    "median_paired_difference_a_minus_b": median_diff,
                     "median_difference_ci95_low": ci[0],
                     "median_difference_ci95_high": ci[1],
-                    "A12_game_better": a12,
+                    "A12_a_better": a12,
                     "success_discord_game_only": discord_game,
                     "success_discord_reference_only": discord_ref,
                     "p_success_exact": p_success,
@@ -169,6 +174,10 @@ def paired_statistics(rows, chosen_path: Path):
             row["p_holm_full_family"] = float(adjusted)
             row["p_success_holm_full_family"] = float(success_adjusted_value)
             row["significant_holm_0_05"] = int(adjusted < 0.05)
+            if row["method_a"] == "game":
+                row["median_paired_difference_game_minus_reference"] = row[
+                    "median_paired_difference_a_minus_b"]
+                row["A12_game_better"] = row["A12_a_better"]
     return pairs
 
 
@@ -176,7 +185,7 @@ def aggregate_view(rows):
     from scipy.stats import rankdata
     groups = defaultdict(list)
     for row in rows:
-        if row["method"] in ("fixed", "roulette", "game") or row["method"].startswith("single:"):
+        if row["method"] in ("fixed", "roulette", "game", "regret_matching") or row["method"].startswith("single:"):
             groups[(row["instance"], row["budget_label"])].append(row)
     rank_rows = []
     pair_rows = []
@@ -328,6 +337,10 @@ def aggregate_history_file(path: Path):
         for evaluation in sorted(accum):
             base = dict((key, meta.get(key, "")) for key in static_fields)
             base["n_runs"] = len(seed_set)
+            base["evaluations"] = int(evaluation)
+            generation_values = accum[evaluation].get("__generation__", [])
+            if generation_values:
+                base["generation"] = int(round(float(np.mean(generation_values))))
             values_at_point = accum[evaluation]
             for metric in metric_names:
                 values = np.asarray(values_at_point.get(metric, []), dtype=float)
@@ -362,6 +375,8 @@ def aggregate_history_file(path: Path):
                     seed_set = set()
                 seed_set.add(row["seed"])
                 evaluation = int(row["evaluations"])
+                accum[evaluation]["__generation__"].append(
+                    int(row.get("generation") or 0))
                 for metric in metric_names:
                     value = row.get(metric, "")
                     if value in ("", "nan", "NaN"):
@@ -372,6 +387,59 @@ def aggregate_history_file(path: Path):
             if current_group is not None:
                 flush(writer, meta, accum, seed_set)
     temporary.replace(path)
+    return path
+
+
+def repair_aggregated_history_file(path: Path):
+    """Restore evaluation coordinates lost by older v2 history aggregation."""
+    path = Path(path)
+    if not path.exists():
+        return path
+    temporary = path.with_name(path.stem + ".repair.tmp.gz")
+    changed = False
+    with gzip.open(str(path), "rt", encoding="utf-8", newline="") as source:
+        reader = csv.DictReader(source)
+        fields = reader.fieldnames
+        first = next(reader, None)
+        if first is None or "best_mean" not in fields:
+            return path
+        with gzip.open(str(temporary), "wt", encoding="utf-8", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+            writer.writeheader()
+            group_key = None
+            group = []
+
+            def flush_group(rows):
+                nonlocal changed
+                if not rows:
+                    return
+                evaluations = {int(row["evaluations"]) for row in rows}
+                generations = {int(row["generation"]) for row in rows}
+                population = int(rows[0]["population_size"])
+                budget = int(rows[0]["budget"])
+                expected_points = (budget + population - 1) // population
+                if (len(rows) == expected_points and len(evaluations) == 1
+                        and len(generations) == 1):
+                    for index, row in enumerate(rows):
+                        row["evaluations"] = min((index + 1) * population, budget)
+                        row["generation"] = index
+                    changed = True
+                writer.writerows(rows)
+
+            current_rows = [first]
+            group_key = (first["instance"], first["budget_label"], first["method"])
+            for row in reader:
+                key = (row["instance"], row["budget_label"], row["method"])
+                if key != group_key:
+                    flush_group(current_rows)
+                    current_rows = []
+                    group_key = key
+                current_rows.append(row)
+            flush_group(current_rows)
+    if changed:
+        temporary.replace(path)
+    else:
+        temporary.unlink(missing_ok=True)
     return path
 
 
@@ -391,9 +459,13 @@ def _load_history(path: Path, chosen_path: Path):
     with gzip.open(str(path), "rt", encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):
             method = row["method"]
-            if method not in ("fixed", "roulette", "game") and method not in best_single.values():
+            instance = row["instance"].lower()
+            family = ("tsp" if instance.startswith(
+                ("tsp", "eil", "berlin", "st", "kro")) else "continuous")
+            selected_single = best_single.get(family)
+            if method not in ("fixed", "roulette", "game", "regret_matching") and method != selected_single:
                 continue
-            label = "single_best" if method in best_single.values() else method
+            label = "single_best" if method == selected_single else method
             key = (row["instance"], row["budget_label"], label)
             series[key].append(row)
     for trajectory in series.values():
@@ -424,7 +496,8 @@ def make_figures(result_dir: Path, rows, history_path: Path, chosen_path: Path):
 
     series = _load_history(history_path, chosen_path)
     colors = {"fixed": "#4C78A8", "roulette": "#F58518",
-              "game": "#54A24B", "single_best": "#B279A2"}
+              "game": "#54A24B", "regret_matching": "#E45756",
+              "single_best": "#B279A2"}
     instances = sorted({key[0] for key in series})
     budgets = sorted({key[1] for key in series})
     for instance in instances:
@@ -505,13 +578,13 @@ def make_figures(result_dir: Path, rows, history_path: Path, chosen_path: Path):
 
     # A direct distribution view at the comparable 2,400-evaluation budget.
     primary = [row for row in rows if row["budget_label"] == "2400"
-               and row["method"] in ("fixed", "roulette", "game")]
+               and row["method"] in ("fixed", "roulette", "game", "regret_matching")]
     problem_names = sorted({row["instance"] for row in primary})
     if primary:
         fig, axes = plt.subplots(3, 4, figsize=(16, 10), squeeze=False)
         for ax, instance in zip(axes.flat, problem_names):
             data, labels = [], []
-            for method in ("fixed", "roulette", "game"):
+            for method in ("fixed", "roulette", "game", "regret_matching"):
                 values = [float(row["best"]) for row in primary
                           if row["instance"] == instance and row["method"] == method]
                 if values:
@@ -528,6 +601,34 @@ def make_figures(result_dir: Path, rows, history_path: Path, chosen_path: Path):
             ax.set_visible(False)
         fig.tight_layout()
         fig.savefig(result_dir / "test_boxplots.png", dpi=150)
+        plt.close(fig)
+
+    # Regret-matching probabilities are strategy frequencies, not a game
+    # equilibrium; plot them separately to avoid implying otherwise.
+    for instance in ("rastrigin10", "tsp20"):
+        trajectories = series.get((instance, "2400", "regret_matching"), [])
+        if not trajectories:
+            continue
+        k = int(trajectories[0]["K"])
+        fig, ax = plt.subplots(figsize=(8.0, 4.8))
+        x, _unused = _interpolate_aggregate(trajectories, "best", "mean", 2400)
+        cmap = plt.get_cmap("tab10")
+        for index in range(k):
+            _x, mean = _interpolate_aggregate(trajectories, "p_%d" % index,
+                                               "mean", 2400)
+            _x, std = _interpolate_aggregate(trajectories, "p_%d" % index,
+                                              "std", 2400)
+            ax.plot(x, mean, color=cmap(index), label="opérateur %d" % index)
+            ax.fill_between(x, np.maximum(0.0, mean - std),
+                            np.minimum(1.0, mean + std), color=cmap(index), alpha=0.12)
+        ax.set(title="Probabilités Regret Matching — " + instance,
+               xlabel="Évaluations", ylabel="Probabilité de sélection")
+        ax.set_ylim(0.0, 1.0)
+        ax.grid(alpha=0.25)
+        ax.legend(ncol=2, fontsize=8)
+        fig.tight_layout()
+        fig.savefig(result_dir / ("regret_matching_dynamics_%s.png" % instance),
+                    dpi=150)
         plt.close(fig)
 
     sens_path = result_dir / "sensitivity_runs.csv"
@@ -567,12 +668,132 @@ def make_figures(result_dir: Path, rows, history_path: Path, chosen_path: Path):
         plt.close(fig)
 
 
+def sensitivity_factor_tests(rows):
+    """Friedman tests by seed block, with Holm across tested factors."""
+    from scipy.stats import friedmanchisquare
+    accessors = {
+        "eta": lambda row: float(row["eta"]),
+        "rho": lambda row: float(row["rho"]),
+        "mu": lambda row: float(row["mu"]),
+        "population": lambda row: int(row["population_size"]),
+        "update_every": lambda row: int(row["update_every"]),
+    }
+    results = []
+    for instance in sorted({row["instance"] for row in rows}):
+        for factor, accessor in accessors.items():
+            subset = [row for row in rows if row["instance"] == instance
+                      and row.get("sensitivity") == factor]
+            by_seed = defaultdict(dict)
+            for row in subset:
+                by_seed[int(row["seed"])][accessor(row)] = float(row["best"])
+            seeds = sorted(seed for seed, values in by_seed.items() if values)
+            if len(seeds) < 2:
+                continue
+            levels = sorted(set.intersection(*[
+                set(by_seed[seed]) for seed in seeds]))
+            if len(levels) < 3:
+                continue
+            samples = [[by_seed[seed][level] for seed in seeds]
+                       for level in levels]
+            statistic, p_value = friedmanchisquare(*samples)
+            results.append({
+                "instance": instance, "factor": factor,
+                "levels": ";".join(str(value) for value in levels),
+                "n_levels": len(levels), "n_blocks": len(seeds),
+                "test": "Friedman", "statistic": float(statistic),
+                "p_raw": float(p_value),
+            })
+    if results:
+        adjusted = holm_adjust([row["p_raw"] for row in results])
+        for row, p_value in zip(results, adjusted):
+            row["p_holm"] = float(p_value)
+            row["significant_holm_0_05"] = int(p_value < 0.05)
+    return results
+
+
+def berlin52_cost_metrics(rows):
+    """Explicit optimum gap and runtime summary for Berlin52 test runs."""
+    optimum = 7542.0
+    selected = [row for row in rows if row["instance"] == "berlin52"
+                and row["method"] in ("fixed", "roulette", "game",
+                                       "regret_matching")]
+    output = []
+    fixed_times = {}
+    for budget in sorted({row["budget_label"] for row in selected}):
+        for method in sorted({row["method"] for row in selected
+                              if row["budget_label"] == budget}):
+            items = [row for row in selected if row["budget_label"] == budget
+                     and row["method"] == method]
+            values = np.asarray([float(row["best"]) for row in items])
+            seconds = np.asarray([float(row["seconds"]) for row in items])
+            mean_seconds = float(np.mean(seconds))
+            if method == "fixed":
+                fixed_times[budget] = mean_seconds
+            output.append({
+                "instance": "berlin52", "budget_label": budget,
+                "method": method, "n": len(items), "known_optimum": optimum,
+                "best_mean": float(np.mean(values)),
+                "best_median": float(np.median(values)),
+                "gap_mean_percent": float(np.mean((values / optimum - 1.0) * 100.0)),
+                "gap_best_percent": float((np.min(values) / optimum - 1.0) * 100.0),
+                "seconds_mean": mean_seconds,
+            })
+    for row in output:
+        baseline = fixed_times.get(row["budget_label"])
+        row["time_overhead_vs_fixed_percent"] = (
+            (row["seconds_mean"] / baseline - 1.0) * 100.0
+            if baseline and row["method"] != "fixed" else 0.0)
+    return output
+
+
+def _analysis_history(result_dir: Path):
+    """Combine aggregated main traces with a copy of RM traces for plotting."""
+    main_path = result_dir / "test_history.csv.gz"
+    regret_path = result_dir / "regret_matching_history.csv.gz"
+    if not main_path.exists():
+        return regret_path if regret_path.exists() else main_path
+    if not regret_path.exists():
+        return repair_aggregated_history_file(main_path)
+    repair_aggregated_history_file(main_path)
+    aggregate_history_file(main_path)
+    copied = result_dir / ".regret_matching_analysis_history.csv.gz"
+    shutil.copyfile(regret_path, copied)
+    aggregate_history_file(copied)
+    combined = result_dir / "analysis_history.csv.gz"
+    seen = set()
+    with gzip.open(str(main_path), "rt", encoding="utf-8", newline="") as first:
+        reader = csv.DictReader(first)
+        fields = reader.fieldnames
+        with gzip.open(str(combined), "wt", encoding="utf-8", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+            writer.writeheader()
+            for path in (main_path, copied):
+                with gzip.open(str(path), "rt", encoding="utf-8", newline="") as source:
+                    for row in csv.DictReader(source):
+                        key = (row["instance"], row["budget_label"], row["method"],
+                               row["evaluations"])
+                        if key not in seen:
+                            writer.writerow(row)
+                            seen.add(key)
+    copied.unlink(missing_ok=True)
+    return combined
+
+
 def analyze_campaign(result_dir: Path, rows=None, histories: Optional[Path] = None):
     result_dir = Path(result_dir)
     if rows is None:
         test_file = result_dir / "test_runs.csv"
         runs_file = test_file if test_file.exists() else result_dir / "runs.csv"
         rows = read_rows(runs_file)
+        regret_file = result_dir / "regret_matching_runs.csv"
+        if regret_file.exists():
+            existing = {(row["instance"], row["budget_label"], row["method"],
+                         int(row["seed"])) for row in rows}
+            rows.extend(row for row in read_rows(regret_file)
+                        if (row["instance"], row["budget_label"], row["method"],
+                            int(row["seed"])) not in existing)
+    if (result_dir / "test_runs.csv").exists():
+        write_rows(result_dir / "test_runs_combined.csv", rows)
     summary = summarize(rows)
     write_rows(result_dir / "summary.csv", summary)
     chosen_path = result_dir / "chosen_params.json"
@@ -587,7 +808,21 @@ def analyze_campaign(result_dir: Path, rows=None, histories: Optional[Path] = No
     if (result_dir / "credit_ablation_runs.csv").exists():
         credit = ablation_statistics(result_dir / "credit_ablation_runs.csv", credit=True)
         write_rows(result_dir / "credit_ablation_paired.csv", credit)
-    history_path = histories or result_dir / "test_history.csv.gz"
+    sensitivity_path = result_dir / "sensitivity_runs.csv"
+    if sensitivity_path.exists():
+        factors = sensitivity_factor_tests(read_rows(sensitivity_path))
+        write_rows(result_dir / "sensitivity_factor_tests.csv", factors)
+    berlin = berlin52_cost_metrics(rows)
+    if berlin:
+        write_rows(result_dir / "berlin52_cost_metrics.csv", berlin)
+    population_path = result_dir / "population10_runs.csv"
+    if population_path.exists():
+        population_rows = read_rows(population_path)
+        write_rows(result_dir / "population10_summary.csv",
+                   summarize(population_rows))
+        write_rows(result_dir / "population10_statistical_tests.csv",
+                   paired_statistics(population_rows, chosen_path))
+    history_path = histories or _analysis_history(result_dir)
     if not history_path.exists():
         history_path = result_dir / "history.csv.gz"
     make_figures(result_dir, rows, history_path, chosen_path)

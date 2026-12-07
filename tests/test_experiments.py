@@ -22,7 +22,7 @@ class CampaignTests(unittest.TestCase):
             {"budget_label": "2400", "method": "fixed", "wins": "48",
              "ties": "1", "losses": "35", "mean_rank": "3.9583"},
         ])
-        self.assertIn("Rang moyen (8 méthodes)", table)
+        self.assertIn("Rang moyen (2 méthodes)", table)
         self.assertIn("Jeu", table)
         self.assertIn("GA fixe", table)
         self.assertIn("52", table)

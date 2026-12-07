@@ -128,3 +128,51 @@ class GameSelector(OperatorSelector):
     def equilibrium(self) -> np.ndarray:
         from .game_component import equilibrium_distribution
         return equilibrium_distribution(self.last_rewards, self.congestion)
+
+
+class RegretMatchingSelector(OperatorSelector):
+    """Bandit regret matching with importance-weighted operator rewards.
+
+    Only the selected mutation operator is observed for each child. The
+    probability floor guarantees exploration; inverse-propensity weighting
+    estimates counterfactual rewards for operators that were not selected.
+    """
+
+    name = "regret_matching"
+
+    def __init__(self, n_operators: int = 5,
+                 probability_floor: float = 0.10):
+        super(RegretMatchingSelector, self).__init__(n_operators,
+                                                      probability_floor)
+        self.cumulative_regrets = np.zeros(self.n_operators, dtype=float)
+        self.last_rewards = np.zeros(self.n_operators, dtype=float)
+
+    def update(self, batch_info: Dict[str, object]) -> None:
+        rewards = np.asarray(batch_info["rewards"], dtype=float)
+        used = np.asarray(batch_info["used"], dtype=float)
+        if rewards.shape != (self.n_operators,) or used.shape != (self.n_operators,):
+            raise ValueError("Récompenses et usages doivent correspondre aux opérateurs.")
+        if (not np.all(np.isfinite(rewards)) or not np.all(np.isfinite(used))
+                or np.any(rewards < 0.0) or np.any(used < 0.0)):
+            raise ValueError("Récompenses et usages doivent être finis et positifs.")
+        if not np.any(used > 0.0):
+            return
+
+        probabilities = self._probabilities.copy()
+        estimated_rewards = np.zeros(self.n_operators, dtype=float)
+        observed = used > 0.0
+        estimated_rewards[observed] = (
+            used[observed] * rewards[observed] / probabilities[observed])
+        mixed_reward = float(np.dot(probabilities, estimated_rewards))
+        self.cumulative_regrets += estimated_rewards - mixed_reward
+        self.last_rewards = estimated_rewards
+
+        positive_regrets = np.maximum(self.cumulative_regrets, 0.0)
+        total = float(np.sum(positive_regrets))
+        if total > 0.0:
+            matched = positive_regrets / total
+        else:
+            matched = np.full(self.n_operators, 1.0 / self.n_operators)
+        self._probabilities = (
+            (1.0 - self.probability_floor) * matched
+            + self.probability_floor / self.n_operators)
