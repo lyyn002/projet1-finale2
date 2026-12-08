@@ -309,8 +309,12 @@ class V1RegressionTests(unittest.TestCase):
                 target=problem.target, algorithm="game", learning_rate=0.35,
                 congestion=0.25, probability_floor=0.10,
                 reward_scaling="generation_max", v1_mode=True).run(problem)
-            self.assertEqual(result["best"], expected,
-                             (problem_name, seed, expected, result["best"]))
+            # Tolérance de l'ordre de l'arrondi flottant : le résultat dépend
+            # de la version de NumPy à environ 1e-14 près (somme, cos).
+            self.assertAlmostEqual(
+                result["best"], expected,
+                delta=1e-9 * max(1.0, abs(expected)),
+                msg=str((problem_name, seed, expected, result["best"])))
 
 
 if __name__ == "__main__":

@@ -98,7 +98,7 @@ class CampaignTests(unittest.TestCase):
         result = summarize(rows)[0]
         self.assertEqual(result["best_median"], 5.0)
         self.assertEqual(result["best_iqr"], 3.0)
-        self.assertEqual(result["ERT"], 4800.0)
+        self.assertEqual(result["ERT"], 2409.0)
         self.assertEqual(result["mean_evaluations_among_successes"], 9.0)
         self.assertEqual(result["seconds_mean"], 0.5)
 

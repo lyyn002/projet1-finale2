@@ -51,8 +51,20 @@ def summarize(rows):
         hits = np.asarray([float(row["evals_to_target"]) for row in items
                            if row["evals_to_target"] not in ("", "nan", "NaN")
                            and np.isfinite(float(row["evals_to_target"]))])
-        eval_count = sum(int(row["evaluations"]) for row in items)
         n_success = int(np.sum(successes))
+        # ERT (Hansen et al.) : évaluations consommées jusqu'au premier succès
+        # pour les runs réussis, budget complet pour les runs en échec, le tout
+        # divisé par le nombre de succès.
+        eval_count = 0.0
+        for row in items:
+            used = float(int(row["evaluations"]))
+            if int(float(row["success"])):
+                raw_hit = row["evals_to_target"]
+                hit = (float(raw_hit)
+                       if raw_hit not in ("", "nan", "NaN") else float("nan"))
+                eval_count += hit if np.isfinite(hit) else used
+            else:
+                eval_count += used
         record = {
             "instance": instance, "family": items[0]["family"],
             "budget_label": budget_label, "budget": int(items[0]["budget"]),
